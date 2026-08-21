@@ -541,7 +541,7 @@ input {
 
 .file-card {
   display: grid;
-  grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 0.6fr);
   gap: 14px;
   padding: 14px;
   border-radius: 18px;
@@ -657,9 +657,36 @@ input {
 
 .thumb-strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 8px;
   align-content: start;
+}
+
+.source-page-card {
+  min-width: 0;
+}
+
+.page-type-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.page-type-field span {
+  font-size: 0.76rem;
+}
+
+.page-type-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #0c1a22;
+  color: var(--text);
+  font-size: 0.78rem;
 }
 
 .preview-grid {
@@ -752,13 +779,6 @@ input {
 .thumb-button img,
 .page-thumb-button img {
   display: block;
-}
-
-.thumb-label {
-  margin: 6px 0 0;
-  font-size: 0.72rem;
-  color: var(--muted);
-  text-align: center;
 }
 
 .merged-preview {

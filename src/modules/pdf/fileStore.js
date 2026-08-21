@@ -18,13 +18,15 @@ export async function normalizeFiles(fileList) {
         thumbnailScale: 0.18,
         previewScale: 1.2,
       });
+      const documentType = inferDocumentType(file);
 
       return {
         id: `${file.name}-${file.size}-${index}`,
         file,
         arrayBuffer,
         thumbnails,
-        documentType: inferDocumentType(file),
+        documentType,
+        pageDocumentTypes: thumbnails.map(() => documentType),
       };
     }),
   );

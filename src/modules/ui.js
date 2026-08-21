@@ -137,13 +137,19 @@ export function renderSourceFiles(dom, files, layouts) {
   dom.sourceList.className = "file-list";
   dom.sourceList.innerHTML = files
     .map((file) => {
+      const pageDocumentTypes = getPageDocumentTypes(file, layouts);
+      const uniformDocumentType = getUniformDocumentType(pageDocumentTypes);
+      const documentTypeLabel = uniformDocumentType
+        ? getLayoutLabel(layouts, uniformDocumentType)
+        : "Mixed page types";
+
       return `
         <article class="file-card">
           <div class="thumb-strip">
             ${file.thumbnails
               .map(
                 (page) => `
-                  <div>
+                  <div class="source-page-card">
                     <button
                       class="page-thumb-button"
                       type="button"
@@ -153,7 +159,25 @@ export function renderSourceFiles(dom, files, layouts) {
                     >
                       <img class="thumb" src="${page.dataUrl}" alt="Preview of ${escapeHtml(file.file.name)} page ${page.pageNumber}" />
                     </button>
-                    <div class="thumb-label">Page ${page.pageNumber}</div>
+                    <label class="page-type-field">
+                      <span>Page ${page.pageNumber}</span>
+                      <select
+                        data-page-type-select
+                        data-file-id="${escapeHtml(file.id)}"
+                        data-page-index="${page.pageNumber - 1}"
+                        aria-label="Document type for ${escapeHtml(file.file.name)} page ${page.pageNumber}"
+                      >
+                        ${layouts
+                          .map(
+                            (layout) => `
+                              <option value="${layout.id}" ${layout.id === pageDocumentTypes[page.pageNumber - 1] ? "selected" : ""}>
+                                ${escapeHtml(layout.name)}
+                              </option>
+                            `,
+                          )
+                          .join("")}
+                      </select>
+                    </label>
                   </div>
                 `,
               )
@@ -163,7 +187,7 @@ export function renderSourceFiles(dom, files, layouts) {
             <div class="file-card-header">
               <strong>${escapeHtml(file.file.name)}</strong>
               <div class="file-card-actions">
-                <span class="badge">${escapeHtml(getLayoutLabel(layouts, file.documentType))}</span>
+                <span class="badge">${escapeHtml(documentTypeLabel)}</span>
                 <button
                   class="icon-button"
                   type="button"
@@ -177,12 +201,13 @@ export function renderSourceFiles(dom, files, layouts) {
             </div>
             <p>${file.thumbnails.length} page${file.thumbnails.length === 1 ? "" : "s"} - ${(file.file.size / 1024).toFixed(1)} KB</p>
             <label class="field">
-              <span>Document type</span>
+              <span>Document type for all pages</span>
               <select data-file-type-select data-file-id="${escapeHtml(file.id)}">
+                ${uniformDocumentType ? "" : '<option value="" selected disabled>Mixed page types</option>'}
                 ${layouts
                   .map(
                     (layout) => `
-                      <option value="${layout.id}" ${layout.id === file.documentType ? "selected" : ""}>
+                      <option value="${layout.id}" ${layout.id === uniformDocumentType ? "selected" : ""}>
                         ${escapeHtml(layout.name)}
                       </option>
                     `,
@@ -478,6 +503,39 @@ export function setProgressVisibility(dom, visible) {
 
 function getLayoutLabel(layouts, documentType) {
   return layouts.find((layout) => layout.id === documentType)?.name ?? documentType;
+}
+
+/**
+ * Return the page-level assignments used by the source controls.
+ *
+ * @param {object} file
+ * @param {Array<object>} layouts
+ * @returns {string[]}
+ */
+function getPageDocumentTypes(file, layouts) {
+  if (file.pageDocumentTypes?.length === file.thumbnails.length) {
+    return file.pageDocumentTypes;
+  }
+
+  const fallbackType = file.documentType ?? layouts[0].id;
+  return file.thumbnails.map(() => fallbackType);
+}
+
+/**
+ * Return the shared document type, or null for mixed page assignments.
+ *
+ * @param {string[]} pageDocumentTypes
+ * @returns {string | null}
+ */
+function getUniformDocumentType(pageDocumentTypes) {
+  const [firstDocumentType] = pageDocumentTypes;
+  if (!firstDocumentType) {
+    return null;
+  }
+
+  return pageDocumentTypes.every((documentType) => documentType === firstDocumentType)
+    ? firstDocumentType
+    : null;
 }
 
 function getLabelSelectionSummary(labels, selectedCount) {

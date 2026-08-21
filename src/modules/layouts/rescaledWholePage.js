@@ -1,7 +1,7 @@
 import { LabelLayoutStrategy } from "./base.js";
 import { composeLabelsToGrid, createLabelRecord } from "./helpers.js";
 
-const { PDFDocument } = window.PDFLib;
+const { PDFDocument, degrees } = window.PDFLib;
 const SCALE_FACTOR = 0.5;
 
 /**
@@ -16,26 +16,45 @@ export class RescaledWholePageLayout extends LabelLayoutStrategy {
    * Extract each source page as one half-scale label.
    *
    * @param {object} fileRecord
+   * @param {number[]} [pageIndexes]
    * @returns {Promise<Array<object>>}
    */
-  async extractLabels(fileRecord) {
+  async extractLabels(fileRecord, pageIndexes) {
     const sourcePdf = await PDFDocument.load(fileRecord.arrayBuffer.slice(0));
     const labels = [];
+    const selectedPageIndexes = pageIndexes ?? Array.from({ length: sourcePdf.getPageCount() }, (_, index) => index);
 
-    for (let pageIndex = 0; pageIndex < sourcePdf.getPageCount(); pageIndex += 1) {
+    for (const pageIndex of selectedPageIndexes) {
       const page = sourcePdf.getPage(pageIndex);
       const { width, height } = page.getSize();
-      const labelWidth = width * SCALE_FACTOR;
-      const labelHeight = height * SCALE_FACTOR;
+      const contentWidth = width * SCALE_FACTOR;
+      const contentHeight = height * SCALE_FACTOR;
+      const pageRotation = ((page.getRotation().angle % 360) + 360) % 360;
+      const drawRotation = (360 - pageRotation) % 360;
+      const swapsDimensions = drawRotation === 90 || drawRotation === 270;
+      const labelWidth = swapsDimensions ? contentHeight : contentWidth;
+      const labelHeight = swapsDimensions ? contentWidth : contentHeight;
       const labelPdf = await PDFDocument.create();
       const labelPage = labelPdf.addPage([labelWidth, labelHeight]);
       const embeddedPage = await labelPdf.embedPage(page);
+      let x = 0;
+      let y = 0;
+
+      if (drawRotation === 90) {
+        x = contentHeight;
+      } else if (drawRotation === 180) {
+        x = contentWidth;
+        y = contentHeight;
+      } else if (drawRotation === 270) {
+        y = contentWidth;
+      }
 
       labelPage.drawPage(embeddedPage, {
-        x: 0,
-        y: 0,
-        width: labelWidth,
-        height: labelHeight,
+        x,
+        y,
+        width: contentWidth,
+        height: contentHeight,
+        rotate: degrees(drawRotation),
       });
 
       const pdfBytes = await labelPdf.save();

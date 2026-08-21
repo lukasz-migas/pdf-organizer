@@ -13,11 +13,17 @@ export class BottomFortyRotatedLayout extends LabelLayoutStrategy {
     super({ id: "bottom-40-rotated", name: "2x1 (cropped)" });
   }
 
-  async extractLabels(fileRecord) {
+  /**
+   * @param {object} fileRecord
+   * @param {number[]} [pageIndexes]
+   * @returns {Promise<Array<object>>}
+   */
+  async extractLabels(fileRecord, pageIndexes) {
     const labels = [];
     const pageCount = fileRecord.thumbnails.length;
+    const selectedPageIndexes = pageIndexes ?? Array.from({ length: pageCount }, (_, index) => index);
 
-    for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    for (const pageIndex of selectedPageIndexes) {
       const pageCanvas = await renderPdfPageToCanvas(fileRecord.arrayBuffer, pageIndex, 1.6);
       const cropHeight = Math.round(pageCanvas.height * LABEL_PORTION);
       const cropY = pageCanvas.height - cropHeight;

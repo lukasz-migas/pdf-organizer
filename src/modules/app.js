@@ -67,7 +67,7 @@ export function createApp() {
   dom.clearButton.addEventListener("click", () => clearAllFiles());
   dom.downloadButton.addEventListener("click", () => downloadMergedPdf());
   dom.printButton.addEventListener("click", () => printMergedPdf());
-  dom.sourceList.addEventListener("change", async (event) => handleFileTypeChange(event));
+  dom.sourceList.addEventListener("change", async (event) => handleDocumentTypeChange(event));
   dom.sourceList.addEventListener("click", async (event) => {
     if (await handleRemoveFile(event)) {
       return;
@@ -177,9 +177,27 @@ export function createApp() {
 
       for (let index = 0; index < state.files.length; index += 1) {
         const file = state.files[index];
-        const layout = getLayoutById(file.documentType);
-        const labels = await layout.extractLabels(file);
-        extractedLabels.push(...labels);
+        const pageIndexesByLayout = new Map();
+
+        getAssignedPageTypes(file).forEach((documentType, pageIndex) => {
+          const assignedPageIndexes = pageIndexesByLayout.get(documentType) ?? [];
+          assignedPageIndexes.push(pageIndex);
+          pageIndexesByLayout.set(documentType, assignedPageIndexes);
+        });
+
+        const fileLabels = [];
+        const layoutNames = [];
+
+        for (const [documentType, pageIndexes] of pageIndexesByLayout) {
+          const layout = getLayoutById(documentType);
+          const layoutFileRecord = { ...file, documentType: layout.id };
+          const labels = await layout.extractLabels(layoutFileRecord, pageIndexes);
+          fileLabels.push(...labels);
+          layoutNames.push(layout.name);
+        }
+
+        fileLabels.sort((left, right) => left.sourcePage - right.sourcePage);
+        extractedLabels.push(...fileLabels);
         renderLabels(dom, extractedLabels);
         setProgress(dom, {
           phase: "Extracting",
@@ -187,7 +205,10 @@ export function createApp() {
           total: state.files.length,
           label: `${index + 1}/${state.files.length} files`,
         });
-        setStatus(dom, `Processed ${file.file.name} as ${layout.name}: ${labels.length} labels detected.`);
+        setStatus(
+          dom,
+          `Processed ${file.file.name} as ${layoutNames.join(", ")}: ${fileLabels.length} labels detected.`,
+        );
       }
 
       state.labels = extractedLabels;
@@ -323,18 +344,74 @@ export function createApp() {
     await renderMergedPreview(dom, null);
   }
 
-  async function handleFileTypeChange(event) {
-    const select = event.target.closest("[data-file-type-select]");
-    if (!select) {
+  /**
+   * Apply a document-type change from the source PDF controls.
+   *
+   * @param {Event} event
+   * @returns {Promise<void>}
+   */
+  async function handleDocumentTypeChange(event) {
+    const pageSelect = event.target.closest("[data-page-type-select]");
+    if (pageSelect) {
+      await handlePageTypeChange(pageSelect);
       return;
     }
 
+    const fileSelect = event.target.closest("[data-file-type-select]");
+    if (fileSelect) {
+      await handleFileTypeChange(fileSelect);
+    }
+  }
+
+  /**
+   * Apply one document type to every page in a source PDF.
+   *
+   * @param {HTMLSelectElement} select
+   * @returns {Promise<void>}
+   */
+  async function handleFileTypeChange(select) {
     const file = state.files.find((entry) => entry.id === select.dataset.fileId);
     if (!file) {
       return;
     }
 
     file.documentType = select.value;
+    file.pageDocumentTypes = file.thumbnails.map(() => select.value);
+    await resetAfterDocumentTypeChange(
+      `Updated every page in ${file.file.name} to ${getLayoutById(select.value).name}.`,
+    );
+  }
+
+  /**
+   * Apply one document type to a single source page.
+   *
+   * @param {HTMLSelectElement} select
+   * @returns {Promise<void>}
+   */
+  async function handlePageTypeChange(select) {
+    const file = state.files.find((entry) => entry.id === select.dataset.fileId);
+    const pageIndex = Number.parseInt(select.dataset.pageIndex, 10);
+    if (!file || !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= file.thumbnails.length) {
+      return;
+    }
+
+    const pageDocumentTypes = [...getAssignedPageTypes(file)];
+    pageDocumentTypes[pageIndex] = select.value;
+    file.pageDocumentTypes = pageDocumentTypes;
+    file.documentType = getUniformDocumentType(pageDocumentTypes);
+
+    await resetAfterDocumentTypeChange(
+      `Updated ${file.file.name} page ${pageIndex + 1} to ${getLayoutById(select.value).name}.`,
+    );
+  }
+
+  /**
+   * Clear generated output after changing source-page interpretation.
+   *
+   * @param {string} message
+   * @returns {Promise<void>}
+   */
+  async function resetAfterDocumentTypeChange(message) {
     state.labels = [];
     renderLabels(dom, state.labels);
     await resetMergedOutput();
@@ -345,7 +422,7 @@ export function createApp() {
     renderSourceFiles(dom, state.files, layouts);
     setSourceCollapsed(dom, state.sourceCollapsed);
     setActionState(dom, { canExtract: state.files.length > 0, canMerge: false, canExport: false });
-    setStatus(dom, `Updated ${file.file.name} to ${getLayoutById(file.documentType).name}.`);
+    setStatus(dom, message);
   }
 
   async function handleRemoveFile(event) {
@@ -541,6 +618,38 @@ export function createApp() {
     }, 0);
 
     setOutputPlanSummary(dom, slotCount);
+  }
+
+  /**
+   * Return one document-type assignment for every source page.
+   *
+   * @param {object} file
+   * @returns {string[]}
+   */
+  function getAssignedPageTypes(file) {
+    if (file.pageDocumentTypes?.length === file.thumbnails.length) {
+      return file.pageDocumentTypes;
+    }
+
+    const fallbackType = file.documentType ?? layouts[0].id;
+    return file.thumbnails.map(() => fallbackType);
+  }
+
+  /**
+   * Return the shared document type, or null when page assignments differ.
+   *
+   * @param {string[]} pageDocumentTypes
+   * @returns {string | null}
+   */
+  function getUniformDocumentType(pageDocumentTypes) {
+    const [firstDocumentType] = pageDocumentTypes;
+    if (!firstDocumentType) {
+      return null;
+    }
+
+    return pageDocumentTypes.every((documentType) => documentType === firstDocumentType)
+      ? firstDocumentType
+      : null;
   }
 
   function getMergeLayout(labels = getSelectedLabels()) {

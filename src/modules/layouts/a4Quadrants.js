@@ -16,11 +16,17 @@ export class A4QuadrantsLayout extends LabelLayoutStrategy {
     super({ id: "a4-quadrants", name: "2x2" });
   }
 
-  async extractLabels(fileRecord) {
+  /**
+   * @param {object} fileRecord
+   * @param {number[]} [pageIndexes]
+   * @returns {Promise<Array<object>>}
+   */
+  async extractLabels(fileRecord, pageIndexes) {
     const sourcePdf = await PDFDocument.load(fileRecord.arrayBuffer.slice(0));
     const labels = [];
+    const selectedPageIndexes = pageIndexes ?? Array.from({ length: sourcePdf.getPageCount() }, (_, index) => index);
 
-    for (let pageIndex = 0; pageIndex < sourcePdf.getPageCount(); pageIndex += 1) {
+    for (const pageIndex of selectedPageIndexes) {
       const page = sourcePdf.getPage(pageIndex);
       const { width, height } = page.getSize();
       const quadrantWidth = width / 2;
