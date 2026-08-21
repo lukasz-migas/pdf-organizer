@@ -23,6 +23,7 @@ The app currently accepts PDF files and supports these label extraction layouts:
 
 - `2x2`: an A4 page split into four equally spaced quadrants.
 - `1x1`: a whole-page label that should be treated as a single label.
+- `1x1 (rescale)`: a whole-page label scaled to half its width and height so it occupies one output quadrant.
 - `2x1 (cropped)`: a label taken from the bottom `40%` of an A4 page, trimmed horizontally, then rotated.
 
 Each uploaded PDF can be assigned a layout manually from the UI before extraction.
