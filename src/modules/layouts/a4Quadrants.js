@@ -3,6 +3,7 @@ import { renderPdfPageToCanvas } from "../pdf/preview.js";
 import { composeLabelsToGrid, createLabelRecord } from "./helpers.js";
 
 const { PDFDocument } = window.PDFLib;
+const TRIM_FACTOR = 0.03;
 
 const QUADRANTS = [
   { key: "top-left", xFactor: 0, yFactor: 1 },
@@ -31,6 +32,8 @@ export class A4QuadrantsLayout extends LabelLayoutStrategy {
       const { width, height } = page.getSize();
       const quadrantWidth = width / 2;
       const quadrantHeight = height / 2;
+      const trimWidth = quadrantWidth * TRIM_FACTOR;
+      const trimHeight = quadrantHeight * TRIM_FACTOR;
       const pagePreview = await renderPdfPageToCanvas(fileRecord.arrayBuffer, pageIndex, 0.55);
 
       for (const quadrant of QUADRANTS) {
@@ -45,17 +48,17 @@ export class A4QuadrantsLayout extends LabelLayoutStrategy {
         const labelPdf = await PDFDocument.create();
         const labelPage = labelPdf.addPage([quadrantWidth, quadrantHeight]);
         const embeddedPage = await labelPdf.embedPage(page, {
-          left: x,
+          left: x + trimWidth,
           right: x + quadrantWidth,
           bottom: y,
-          top: y + quadrantHeight,
+          top: y + quadrantHeight - trimHeight,
         });
 
         labelPage.drawPage(embeddedPage, {
-          x: 0,
-          y: 0,
-          width: quadrantWidth,
-          height: quadrantHeight,
+          x: trimWidth / 2,
+          y: trimHeight / 2,
+          width: quadrantWidth - trimWidth,
+          height: quadrantHeight - trimHeight,
         });
 
         const pdfBytes = await labelPdf.save();

@@ -21,9 +21,9 @@ If you already have partially used label sheets, you can describe that in the `O
 
 The app currently accepts PDF files and supports these label extraction layouts:
 
-- `2x2`: an A4 page split into four equally spaced quadrants.
+- `2x2`: an A4 page split into four quadrants, each trimmed by 3% at the top and left and centered.
 - `1x1`: a whole-page label that should be treated as a single label.
-- `1x1 (rescale)`: a whole-page label scaled to half its width and height so it occupies one output quadrant.
+- `1x1 (rescale)`: a whole-page label scaled to 95% of a half-page label area and centered within it.
 - `2x1 (cropped)`: a label taken from the bottom `40%` of an A4 page, trimmed horizontally, then rotated.
 
 Each uploaded PDF can be assigned a layout manually from the UI before extraction. The all-pages selector applies one layout to the complete PDF, while the selectors beneath individual page previews allow mixed document types within the same PDF.
@@ -64,6 +64,8 @@ python3 -m http.server 8000
 ```
 
 Then open `http://localhost:8000`.
+
+To run the label layout checks, open `http://localhost:8000/tests/label-layouts.html`.
 
 ## Document type defaults
 
