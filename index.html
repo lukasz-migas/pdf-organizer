@@ -11,146 +11,148 @@
   </head>
   <body>
     <div class="app-shell">
-      <header class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow">PDF Label Organizer</p>
-          <h1>Split PDF label sheets and rebuild them into clean 2x2 pages, ready for printing.</h1>
-          <p class="lede">
-            Drag PDFs into the page, preview the originals, extract labels from the PDFs, and generate a merged PDF ready to download or print.
+      <header class="page-head">
+        <div class="page-head-copy">
+          <h1>PDF Label Organizer</h1>
+          <p class="subtitle">
+            Split label sheets and rebuild them into clean 2x2 pages for printing.
+            Files stay in your browser.
           </p>
         </div>
-        <section class="hero-card">
-          <div id="drop-zone" class="drop-zone" tabindex="0">
-            <input id="file-input" type="file" accept="application/pdf" multiple hidden />
-            <p class="drop-title">Drag PDF files here</p>
-            <p class="drop-subtitle">or</p>
-            <button id="browse-button" class="button button-secondary" type="button">
-              Choose PDFs
-            </button>
-          </div>
-          <div class="hero-stats">
-            <div class="stat">
-              <span id="file-count">0</span>
-              <label>PDFs loaded</label>
-            </div>
-            <div class="stat">
-              <span id="label-count">0</span>
-              <label>Labels detected</label>
-            </div>
-          </div>
-        </section>
+        <button id="clear-button" class="button button-quiet" type="button" disabled>
+          Start over
+        </button>
       </header>
 
-      <main class="layout">
-        <section class="panel panel-wide action-panel">
-          <div class="controls">
-            <button id="extract-button" class="button" type="button" disabled>
-              Extract labels
-            </button>
-            <button id="merge-button" class="button" type="button" disabled>
-              Merge labels
-            </button>
-            <label class="checkbox-field">
-              <input id="divider-toggle" type="checkbox" />
-              <span>Show quadrant dividers</span>
-            </label>
-            <button id="download-button" class="button button-secondary" type="button" disabled>
-              Download PDF
-            </button>
-            <button id="print-button" class="button button-secondary" type="button" disabled>
-              Print PDF
-            </button>
-            <div class="controls-spacer" aria-hidden="true"></div>
-            <button id="clear-button" class="button button-secondary" type="button" disabled>
-              Clear PDFs
-            </button>
-          </div>
-          <div id="output-plan-panel" class="output-plan-panel">
-          <div class="planner-head">
-            <div class="planner-head-copy">
-              <span>Output sheet plan</span>
-              <span class="planner-meta">Optional. Leave all counts at 0 to use standard 2x2 output.</span>
-              <span id="output-plan-summary" class="planner-meta">
-                Planned capacity:
-                <strong class="planner-summary-value">0</strong>
-                label slots
-              </span>
+      <main class="steps">
+        <!-- Step 1 -->
+        <section id="source-panel" class="step" data-state="ready">
+          <header class="step-head">
+            <span class="step-num" aria-hidden="true">1</span>
+            <div class="step-title">
+              <h2>Add PDFs</h2>
+              <p class="step-hint">Drop your label PDFs, then pick the layout that matches each one.</p>
             </div>
-            <div class="planner-actions">
-              <button id="reset-output-plan-button" class="button button-secondary" type="button">
-                Reset output plan
-              </button>
-              <button id="toggle-output-plan-button" class="collapse-button" type="button" aria-expanded="false">
-                Expand
+            <div class="step-actions">
+              <span id="source-summary" class="step-meta"></span>
+              <button id="extract-button" class="button" type="button" disabled>
+                Extract labels
               </button>
             </div>
+          </header>
+          <div class="step-body">
+            <div id="drop-zone" class="drop-zone" tabindex="0">
+              <input id="file-input" type="file" accept="application/pdf" multiple hidden />
+              <p class="drop-title">Drop PDFs here</p>
+              <p class="drop-subtitle">or choose files from your computer</p>
+              <button id="browse-button" class="button button-secondary" type="button">
+                Choose PDFs
+              </button>
+            </div>
+            <div id="source-list" class="file-list is-empty" hidden></div>
           </div>
-          <div id="output-planner" class="output-planner"></div>
+        </section>
+
+        <!-- Step 2 -->
+        <section id="labels-panel" class="step" data-state="locked">
+          <header class="step-head">
+            <span class="step-num" aria-hidden="true">2</span>
+            <div class="step-title">
+              <h2>Review labels</h2>
+              <p class="step-hint">Untick labels you do not need. Drag labels to change their order.</p>
+            </div>
+            <div class="step-actions">
+              <span id="extract-summary" class="step-meta"></span>
+              <button id="check-all-labels-button" class="button button-quiet" type="button" disabled>
+                Select all
+              </button>
+              <button id="uncheck-all-labels-button" class="button button-quiet" type="button" disabled>
+                Select none
+              </button>
+            </div>
+          </header>
+          <div class="step-body">
+            <div id="label-grid" class="preview-grid"></div>
           </div>
-          <div id="progress-stack" class="progress-stack is-hidden">
-            <div class="progress-block">
-              <div class="progress-head">
-                <span id="progress-phase">Idle</span>
-                <span id="progress-text" class="progress-meta">Idle</span>
+        </section>
+
+        <!-- Step 3 -->
+        <section id="export-panel" class="step" data-state="locked">
+          <header class="step-head">
+            <span class="step-num" aria-hidden="true">3</span>
+            <div class="step-title">
+              <h2>Build and export</h2>
+              <p class="step-hint">Build the merged PDF, check the preview, then download or print it.</p>
+            </div>
+            <div class="step-actions">
+              <button id="merge-button" class="button" type="button" disabled>
+                Build PDF
+              </button>
+            </div>
+          </header>
+          <div class="step-body">
+            <div class="options">
+              <label class="check-field">
+                <input id="divider-toggle" type="checkbox" />
+                <span>Show quadrant dividers</span>
+              </label>
+            </div>
+
+            <details id="output-plan-panel" class="plan">
+              <summary>
+                <span class="plan-title">Output sheet plan</span>
+                <span class="plan-tag">optional</span>
+                <span id="output-plan-summary" class="plan-summary">
+                  Planned capacity: <strong class="planner-summary-value">0</strong> label slots
+                </span>
+              </summary>
+              <div class="plan-body">
+                <p class="plan-note">
+                  Using sheets that are already partly used? Set how many sheets of each shape
+                  you have. Leave everything at 0 for standard 2x2 output.
+                </p>
+                <div id="output-planner" class="output-planner"></div>
+                <button id="reset-output-plan-button" class="button button-quiet" type="button">
+                  Reset plan
+                </button>
               </div>
-              <div class="progress-track">
-                <div id="progress-bar" class="progress-fill"></div>
+            </details>
+
+            <div id="result" class="result" hidden>
+              <div class="result-head">
+                <div>
+                  <h3>Merged PDF</h3>
+                  <span id="merged-summary" class="step-meta"></span>
+                </div>
+                <div class="step-actions">
+                  <button id="print-button" class="button button-secondary" type="button" disabled>
+                    Print
+                  </button>
+                  <button id="download-button" class="button" type="button" disabled>
+                    Download PDF
+                  </button>
+                </div>
               </div>
+              <div id="merged-preview" class="merged-preview"></div>
             </div>
-          </div>
-          <div id="status" class="status">Waiting for PDF files.</div>
-        </section>
-
-        <section id="source-panel" class="panel">
-          <div class="section-head">
-            <div class="section-head-main">
-              <h2>Source PDFs</h2>
-              <span id="source-summary" class="section-meta">No files yet</span>
-            </div>
-            <button id="toggle-source-button" class="collapse-button" type="button" aria-expanded="true">
-              Collapse
-            </button>
-          </div>
-          <div id="source-list" class="file-list empty-state">
-            Uploaded PDFs will appear here.
-          </div>
-        </section>
-
-        <section id="labels-panel" class="panel">
-          <div class="section-head">
-            <div class="section-head-main">
-              <h2>Extracted Labels</h2>
-              <span id="extract-summary" class="section-meta">Nothing extracted</span>
-            </div>
-            <div class="section-actions">
-              <button id="check-all-labels-button" class="collapse-button" type="button" disabled>
-                Check all
-              </button>
-              <button id="uncheck-all-labels-button" class="collapse-button" type="button" disabled>
-                Uncheck all
-              </button>
-              <button id="toggle-labels-button" class="collapse-button" type="button" aria-expanded="true">
-                Collapse
-              </button>
-            </div>
-          </div>
-          <div id="label-grid" class="preview-grid empty-state">
-            Extracted labels will appear here after processing.
-          </div>
-        </section>
-
-        <section class="panel panel-wide">
-          <div class="section-head">
-            <h2>Merged PDF</h2>
-            <span id="merged-summary" class="section-meta">No output yet</span>
-          </div>
-          <div id="merged-preview" class="merged-preview empty-state">
-            The rebuilt PDF preview will appear here.
           </div>
         </section>
       </main>
 
       <footer class="site-footer" data-site-footer data-footer-variant="app"></footer>
+    </div>
+
+    <div class="statusbar" role="status" aria-live="polite">
+      <div id="progress-stack" class="progress-stack is-hidden">
+        <div class="progress-head">
+          <span id="progress-phase">Idle</span>
+          <span id="progress-text" class="progress-meta">Idle</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-bar" class="progress-fill"></div>
+        </div>
+      </div>
+      <div id="status" class="status">Waiting for PDF files.</div>
     </div>
 
     <div id="preview-modal" class="modal" hidden>
@@ -163,7 +165,7 @@
           </div>
           <div class="modal-actions">
             <span id="modal-position" class="modal-position" aria-live="polite"></span>
-            <button id="close-modal-button" class="collapse-button" type="button">
+            <button id="close-modal-button" class="button button-quiet" type="button">
               Close
             </button>
           </div>

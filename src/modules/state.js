@@ -9,9 +9,6 @@ export function createState() {
     labels: [],
     merged: null,
     mergedPreviewPages: [],
-    outputPlanCollapsed: true,
-    sourceCollapsed: false,
-    labelsCollapsed: false,
     previewItems: [],
     previewIndex: 0,
   };

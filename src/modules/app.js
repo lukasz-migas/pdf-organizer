@@ -14,13 +14,10 @@ import {
   resetOutputPlanCounts,
   renderSourceFiles,
   setActionState,
-  setLabelsCollapsed,
   setOutputPlanCount,
-  setOutputPlanCollapsed,
   setOutputPlanSummary,
   setProgress,
   setProgressVisibility,
-  setSourceCollapsed,
   setStatus,
   wireDropZone,
 } from "./ui.js";
@@ -60,10 +57,6 @@ export function createApp() {
   dom.mergeButton.addEventListener("click", () => mergeLabels());
   dom.resetOutputPlanButton.addEventListener("click", () => resetOutputPlan());
   dom.outputPlanner.addEventListener("click", (event) => handleOutputPlanClick(event));
-  dom.toggleOutputPlanButton.addEventListener("click", () => {
-    state.outputPlanCollapsed = !state.outputPlanCollapsed;
-    setOutputPlanCollapsed(dom, state.outputPlanCollapsed);
-  });
   dom.clearButton.addEventListener("click", () => clearAllFiles());
   dom.downloadButton.addEventListener("click", () => downloadMergedPdf());
   dom.printButton.addEventListener("click", () => printMergedPdf());
@@ -82,14 +75,6 @@ export function createApp() {
   dom.labelGrid.addEventListener("dragleave", (event) => handleLabelDragLeave(event));
   dom.labelGrid.addEventListener("drop", (event) => handleLabelDrop(event));
   dom.labelGrid.addEventListener("dragend", () => clearDragState(dom));
-  dom.toggleSourceButton.addEventListener("click", () => {
-    state.sourceCollapsed = !state.sourceCollapsed;
-    setSourceCollapsed(dom, state.sourceCollapsed);
-  });
-  dom.toggleLabelsButton.addEventListener("click", () => {
-    state.labelsCollapsed = !state.labelsCollapsed;
-    setLabelsCollapsed(dom, state.labelsCollapsed);
-  });
   dom.checkAllLabelsButton.addEventListener("click", async () => selectAllLabels(true));
   dom.uncheckAllLabelsButton.addEventListener("click", async () => selectAllLabels(false));
   dom.previousModalButton.addEventListener("click", () => movePreview(-1));
@@ -119,9 +104,6 @@ export function createApp() {
   });
 
   setActionState(dom, { canExtract: false, canMerge: false, canExport: false });
-  setOutputPlanCollapsed(dom, true);
-  setSourceCollapsed(dom, false);
-  setLabelsCollapsed(dom, true);
   setProgressVisibility(dom, false);
   setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
 
@@ -148,9 +130,6 @@ export function createApp() {
 
       renderSourceFiles(dom, state.files, layouts);
       renderLabels(dom, state.labels);
-      setSourceCollapsed(dom, state.sourceCollapsed);
-      state.labelsCollapsed = true;
-      setLabelsCollapsed(dom, true);
       setProgressVisibility(dom, false);
       setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
       setActionState(dom, { canExtract: state.files.length > 0, canMerge: false, canExport: false });
@@ -221,8 +200,6 @@ export function createApp() {
         return;
       }
 
-      state.labelsCollapsed = false;
-      setLabelsCollapsed(dom, false);
       setProgress(dom, {
         phase: "Extracting",
         value: state.files.length,
@@ -236,6 +213,7 @@ export function createApp() {
       });
       setProgressVisibility(dom, false);
       setStatus(dom, `Done. ${state.labels.length} labels extracted and ready to merge.`);
+      scrollToElement(dom.labelsPanel);
     } catch (error) {
       console.error(error);
       setProgress(dom, { phase: "Extracting", value: 0, total: state.files.length, label: "Failed" });
@@ -281,6 +259,7 @@ export function createApp() {
       });
       setProgressVisibility(dom, false);
       setStatus(dom, `Done. ${selectedLabels.length} selected labels merged into a new output PDF.`);
+      scrollToElement(dom.result);
     } catch (error) {
       console.error(error);
       setProgress(dom, { phase: "Merging", value: 0, total: 1, label: "Failed" });
@@ -415,12 +394,9 @@ export function createApp() {
     state.labels = [];
     renderLabels(dom, state.labels);
     await resetMergedOutput();
-    state.labelsCollapsed = true;
-    setLabelsCollapsed(dom, true);
     setProgressVisibility(dom, false);
     setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
     renderSourceFiles(dom, state.files, layouts);
-    setSourceCollapsed(dom, state.sourceCollapsed);
     setActionState(dom, { canExtract: state.files.length > 0, canMerge: false, canExport: false });
     setStatus(dom, message);
   }
@@ -440,11 +416,8 @@ export function createApp() {
     state.files = state.files.filter((entry) => entry.id !== fileId);
     state.labels = [];
     renderSourceFiles(dom, state.files, layouts);
-    setSourceCollapsed(dom, state.sourceCollapsed);
     renderLabels(dom, state.labels);
     await resetMergedOutput();
-    state.labelsCollapsed = true;
-    setLabelsCollapsed(dom, true);
     setProgressVisibility(dom, false);
     setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
     setActionState(dom, {
@@ -548,17 +521,11 @@ export function createApp() {
     state.files = [];
     state.labels = [];
     state.mergedPreviewPages = [];
-    state.outputPlanCollapsed = true;
-    state.sourceCollapsed = false;
-    state.labelsCollapsed = true;
     renderSourceFiles(dom, state.files, layouts);
-    setOutputPlanCollapsed(dom, true);
-    setSourceCollapsed(dom, state.sourceCollapsed);
     renderLabels(dom, state.labels);
     await resetMergedOutput();
     resetOutputPlanCounts(dom);
     updateOutputPlanSummary();
-    setLabelsCollapsed(dom, true);
     setProgressVisibility(dom, false);
     setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
     setActionState(dom, { canExtract: false, canMerge: false, canExport: false });
@@ -810,6 +777,16 @@ export function createApp() {
   function hasSelectedLabels() {
     return getSelectedLabelCount() > 0;
   }
+}
+
+/**
+ * Smoothly bring the next workflow section into view.
+ *
+ * @param {HTMLElement} element
+ * @returns {void}
+ */
+function scrollToElement(element) {
+  element.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function createBlobRecord(arrayBuffer, filename) {

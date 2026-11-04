@@ -12,11 +12,9 @@ export function getDom() {
     dropZone: document.querySelector("#drop-zone"),
     extractButton: document.querySelector("#extract-button"),
     mergeButton: document.querySelector("#merge-button"),
-    outputPlanPanel: document.querySelector("#output-plan-panel"),
     outputPlanner: document.querySelector("#output-planner"),
     outputPlanSummary: document.querySelector("#output-plan-summary"),
     resetOutputPlanButton: document.querySelector("#reset-output-plan-button"),
-    toggleOutputPlanButton: document.querySelector("#toggle-output-plan-button"),
     dividerToggle: document.querySelector("#divider-toggle"),
     clearButton: document.querySelector("#clear-button"),
     downloadButton: document.querySelector("#download-button"),
@@ -28,9 +26,9 @@ export function getDom() {
     status: document.querySelector("#status"),
     sourcePanel: document.querySelector("#source-panel"),
     sourceList: document.querySelector("#source-list"),
-    toggleSourceButton: document.querySelector("#toggle-source-button"),
     labelsPanel: document.querySelector("#labels-panel"),
-    toggleLabelsButton: document.querySelector("#toggle-labels-button"),
+    exportPanel: document.querySelector("#export-panel"),
+    result: document.querySelector("#result"),
     checkAllLabelsButton: document.querySelector("#check-all-labels-button"),
     uncheckAllLabelsButton: document.querySelector("#uncheck-all-labels-button"),
     labelGrid: document.querySelector("#label-grid"),
@@ -47,8 +45,6 @@ export function getDom() {
     sourceSummary: document.querySelector("#source-summary"),
     extractSummary: document.querySelector("#extract-summary"),
     mergedSummary: document.querySelector("#merged-summary"),
-    fileCount: document.querySelector("#file-count"),
-    labelCount: document.querySelector("#label-count"),
   };
 }
 
@@ -123,28 +119,58 @@ export function wireDropZone(dom, onFiles) {
  * @returns {void}
  */
 export function renderSourceFiles(dom, files, layouts) {
-  dom.fileCount.textContent = String(files.length);
+  stepFlags.files = files.length > 0;
+  dom.sourcePanel.classList.toggle("has-files", files.length > 0);
   dom.sourceSummary.textContent = files.length
-    ? `${files.length} PDF${files.length === 1 ? "" : "s"} ready`
-    : "No files yet";
+    ? `${files.length} PDF${files.length === 1 ? "" : "s"} added`
+    : "";
+  dom.sourceList.hidden = !files.length;
+  refreshSteps(dom);
 
   if (!files.length) {
-    dom.sourceList.className = "file-list empty-state";
-    dom.sourceList.textContent = "Uploaded PDFs will appear here.";
+    dom.sourceList.innerHTML = "";
     return;
   }
 
-  dom.sourceList.className = "file-list";
   dom.sourceList.innerHTML = files
     .map((file) => {
       const pageDocumentTypes = getPageDocumentTypes(file, layouts);
       const uniformDocumentType = getUniformDocumentType(pageDocumentTypes);
-      const documentTypeLabel = uniformDocumentType
-        ? getLayoutLabel(layouts, uniformDocumentType)
-        : "Mixed page types";
+      const pageCount = file.thumbnails.length;
 
       return `
         <article class="file-card">
+          <div class="file-card-header">
+            <div class="file-card-name">
+              <strong>${escapeHtml(file.file.name)}</strong>
+              <span>${pageCount} page${pageCount === 1 ? "" : "s"} - ${(file.file.size / 1024).toFixed(1)} KB</span>
+            </div>
+            <div class="file-card-actions">
+              <label class="field">
+                <span>Layout for all pages</span>
+                <select data-file-type-select data-file-id="${escapeHtml(file.id)}">
+                  ${uniformDocumentType ? "" : '<option value="" selected disabled>Mixed</option>'}
+                  ${layouts
+                    .map(
+                      (layout) => `
+                        <option value="${layout.id}" ${layout.id === uniformDocumentType ? "selected" : ""}>
+                          ${escapeHtml(layout.name)}
+                        </option>
+                      `,
+                    )
+                    .join("")}
+                </select>
+              </label>
+              <button
+                class="button button-quiet"
+                type="button"
+                data-remove-file-id="${escapeHtml(file.id)}"
+                aria-label="Remove ${escapeHtml(file.file.name)}"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
           <div class="thumb-strip">
             ${file.thumbnails
               .map(
@@ -165,7 +191,7 @@ export function renderSourceFiles(dom, files, layouts) {
                         data-page-type-select
                         data-file-id="${escapeHtml(file.id)}"
                         data-page-index="${page.pageNumber - 1}"
-                        aria-label="Document type for ${escapeHtml(file.file.name)} page ${page.pageNumber}"
+                        aria-label="Layout for ${escapeHtml(file.file.name)} page ${page.pageNumber}"
                       >
                         ${layouts
                           .map(
@@ -182,39 +208,6 @@ export function renderSourceFiles(dom, files, layouts) {
                 `,
               )
               .join("")}
-          </div>
-          <div class="file-card-meta">
-            <div class="file-card-header">
-              <strong>${escapeHtml(file.file.name)}</strong>
-              <div class="file-card-actions">
-                <span class="badge">${escapeHtml(documentTypeLabel)}</span>
-                <button
-                  class="icon-button"
-                  type="button"
-                  data-remove-file-id="${escapeHtml(file.id)}"
-                  aria-label="Remove ${escapeHtml(file.file.name)}"
-                  title="Remove PDF"
-                >
-                  <span class="trash-icon" aria-hidden="true"></span>
-                </button>
-              </div>
-            </div>
-            <p>${file.thumbnails.length} page${file.thumbnails.length === 1 ? "" : "s"} - ${(file.file.size / 1024).toFixed(1)} KB</p>
-            <label class="field">
-              <span>Document type for all pages</span>
-              <select data-file-type-select data-file-id="${escapeHtml(file.id)}">
-                ${uniformDocumentType ? "" : '<option value="" selected disabled>Mixed page types</option>'}
-                ${layouts
-                  .map(
-                    (layout) => `
-                      <option value="${layout.id}" ${layout.id === uniformDocumentType ? "selected" : ""}>
-                        ${escapeHtml(layout.name)}
-                      </option>
-                    `,
-                  )
-                  .join("")}
-              </select>
-            </label>
           </div>
         </article>
       `;
@@ -280,31 +273,15 @@ export function renderOutputPlanner(dom, patterns) {
  */
 export function renderLabels(dom, labels) {
   const selectedCount = getSelectedLabelCount(labels);
-  dom.labelCount.textContent = String(labels.length);
+  stepFlags.labels = labels.length > 0;
   dom.extractSummary.textContent = getLabelSelectionSummary(labels, selectedCount);
   setLabelSelectionControls(dom, labels, selectedCount);
+  refreshSteps(dom);
 
-  if (!labels.length) {
-    dom.labelGrid.className = "preview-grid empty-state";
-    dom.labelGrid.textContent = "Extracted labels will appear here after processing.";
-    return;
-  }
-
-  dom.labelGrid.className = "preview-grid";
   dom.labelGrid.innerHTML = labels
     .map(
       (label, index) => `
         <article class="preview-card is-draggable ${label.selected === false ? "is-excluded" : ""}" draggable="true" data-label-id="${escapeHtml(label.id)}">
-          <div class="label-card-head">
-            <label class="label-select-control">
-              <input
-                type="checkbox"
-                data-label-selected-id="${escapeHtml(label.id)}"
-                ${label.selected === false ? "" : "checked"}
-              />
-              <span>Include</span>
-            </label>
-          </div>
           <button
             class="thumb-button"
             type="button"
@@ -313,7 +290,17 @@ export function renderLabels(dom, labels) {
           >
             <img class="thumb" src="${label.previewDataUrl}" alt="Label ${index + 1}" />
           </button>
-          <p>Label ${index + 1}<br />${escapeHtml(label.sourceFileName)} - page ${label.sourcePage}</p>
+          <div class="label-card-foot">
+            <label class="label-select-control">
+              <input
+                type="checkbox"
+                data-label-selected-id="${escapeHtml(label.id)}"
+                ${label.selected === false ? "" : "checked"}
+              />
+              <span>Label ${index + 1}</span>
+            </label>
+            <span class="label-source">${escapeHtml(label.sourceFileName)} - page ${label.sourcePage}</span>
+          </div>
         </article>
       `,
     )
@@ -329,9 +316,11 @@ export function renderLabels(dom, labels) {
  */
 export async function renderMergedPreview(dom, mergedBuffer) {
   if (!mergedBuffer) {
-    dom.mergedSummary.textContent = "No output yet";
-    dom.mergedPreview.className = "merged-preview empty-state";
-    dom.mergedPreview.textContent = "The rebuilt PDF preview will appear here.";
+    stepFlags.output = false;
+    dom.result.hidden = true;
+    dom.mergedSummary.textContent = "";
+    dom.mergedPreview.innerHTML = "";
+    refreshSteps(dom);
     return [];
   }
 
@@ -339,8 +328,9 @@ export async function renderMergedPreview(dom, mergedBuffer) {
     thumbnailScale: 0.22,
     previewScale: 1.2,
   });
+  stepFlags.output = true;
+  dom.result.hidden = false;
   dom.mergedSummary.textContent = `${pages.length} output page${pages.length === 1 ? "" : "s"}`;
-  dom.mergedPreview.className = "merged-preview";
   dom.mergedPreview.innerHTML = pages
     .map(
       (page) => `
@@ -353,12 +343,13 @@ export async function renderMergedPreview(dom, mergedBuffer) {
           >
             <img class="merged-page" src="${page.dataUrl}" alt="Merged PDF page ${page.pageNumber}" />
           </button>
-          <p>Output page ${page.pageNumber}</p>
+          <span class="label-source">Output page ${page.pageNumber}</span>
         </article>
       `,
     )
     .join("");
 
+  refreshSteps(dom);
   return pages;
 }
 
@@ -397,24 +388,6 @@ export function setLabelSelectionControls(dom, labels, selectedCount = getSelect
 
   dom.checkAllLabelsButton.disabled = !hasLabels || selectedCount === labels.length;
   dom.uncheckAllLabelsButton.disabled = !hasLabels || selectedCount === 0;
-}
-
-export function setLabelsCollapsed(dom, collapsed) {
-  dom.labelsPanel.classList.toggle("is-collapsed", collapsed);
-  dom.toggleLabelsButton.textContent = collapsed ? "Expand" : "Collapse";
-  dom.toggleLabelsButton.setAttribute("aria-expanded", String(!collapsed));
-}
-
-export function setSourceCollapsed(dom, collapsed) {
-  dom.sourcePanel.classList.toggle("is-collapsed", collapsed);
-  dom.toggleSourceButton.textContent = collapsed ? "Expand" : "Collapse";
-  dom.toggleSourceButton.setAttribute("aria-expanded", String(!collapsed));
-}
-
-export function setOutputPlanCollapsed(dom, collapsed) {
-  dom.outputPlanPanel.classList.toggle("is-collapsed", collapsed);
-  dom.toggleOutputPlanButton.textContent = collapsed ? "Expand" : "Collapse";
-  dom.toggleOutputPlanButton.setAttribute("aria-expanded", String(!collapsed));
 }
 
 export function getOutputPlanCount(dom, patternId) {
@@ -501,8 +474,27 @@ export function setProgressVisibility(dom, visible) {
   dom.progressStack.classList.toggle("is-hidden", !visible);
 }
 
-function getLayoutLabel(layouts, documentType) {
-  return layouts.find((layout) => layout.id === documentType)?.name ?? documentType;
+/** Workflow progress used to decide which step is open, done or locked. */
+const stepFlags = { files: false, labels: false, output: false };
+
+/**
+ * Update step cards so the user can see where they are in the workflow.
+ *
+ * @param {object} dom
+ * @returns {void}
+ */
+function refreshSteps(dom) {
+  const { labels, output } = stepFlags;
+  const steps = [
+    { node: dom.sourcePanel, state: labels ? "done" : "ready", current: !labels },
+    { node: dom.labelsPanel, state: !labels ? "locked" : output ? "done" : "ready", current: false },
+    { node: dom.exportPanel, state: !labels ? "locked" : output ? "done" : "ready", current: labels && !output },
+  ];
+
+  steps.forEach(({ node, state, current }) => {
+    node.dataset.state = state;
+    node.classList.toggle("is-current", current);
+  });
 }
 
 /**
@@ -540,11 +532,11 @@ function getUniformDocumentType(pageDocumentTypes) {
 
 function getLabelSelectionSummary(labels, selectedCount) {
   if (!labels.length) {
-    return "Nothing extracted";
+    return "";
   }
 
   if (selectedCount === labels.length) {
-    return `${labels.length} labels selected`;
+    return `${labels.length} label${labels.length === 1 ? "" : "s"} selected`;
   }
 
   return `${selectedCount}/${labels.length} labels selected`;
