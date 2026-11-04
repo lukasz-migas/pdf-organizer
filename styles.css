@@ -10,10 +10,26 @@
   --accent: #1f7a64;
   --accent-strong: #155b4a;
   --accent-soft: #e6f1ed;
-  --danger: #a43a3a;
+  --accent-ink: #155b4a;
   --shadow: 0 14px 38px rgba(35, 43, 39, 0.09);
   --radius: 8px;
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141816;
+  --surface: #1c211f;
+  --surface-soft: #232927;
+  --ink: #e8ece9;
+  --muted: #9aa49f;
+  --line: #313834;
+  --line-strong: #46504b;
+  --accent: #23806a;
+  --accent-strong: #2c9880;
+  --accent-soft: #1b312b;
+  --accent-ink: #7fd6bc;
+  --shadow: 0 14px 38px rgba(0, 0, 0, 0.4);
 }
 
 * {
@@ -43,7 +59,7 @@ p {
 }
 
 a {
-  color: var(--accent-strong);
+  color: var(--accent-ink);
 }
 
 :focus-visible {
@@ -81,6 +97,12 @@ a {
   margin-top: 6px;
   max-width: 60ch;
   color: var(--muted);
+}
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* ---------- Buttons ---------- */
@@ -138,6 +160,25 @@ a {
   color: var(--ink);
 }
 
+.icon-btn {
+  width: 34px;
+  padding: 0;
+}
+
+.icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-toggle .icon-sun,
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+  display: block;
+}
+
 /* Only the step the user should act on keeps a filled primary button. */
 .step:not(.is-current) .step-head .button:not(.button-quiet) {
   background: var(--surface);
@@ -187,6 +228,7 @@ a {
 }
 
 .step-num {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -208,16 +250,21 @@ a {
 .step[data-state="done"] .step-num {
   background: var(--accent-soft);
   border-color: var(--accent);
-  color: var(--accent-strong);
+  color: var(--accent-ink);
   font-size: 0;
 }
 
 .step[data-state="done"] .step-num::after {
   content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: 16px;
   height: 16px;
-  background: no-repeat center / contain
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.3l3.3 3.3L13 4.9' fill='none' stroke='%23155b4a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  transform: translate(-50%, -50%);
+  background: var(--accent-ink);
+  -webkit-mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.3l3.3 3.3L13 4.9' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  mask: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.3l3.3 3.3L13 4.9' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .step-title {
@@ -724,6 +771,15 @@ select:hover {
   text-align: center;
 }
 
+.print-frame {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 0;
+}
+
 /* ---------- Status bar ---------- */
 
 .statusbar {
@@ -976,6 +1032,11 @@ select:hover {
   .page-head {
     flex-direction: column;
     gap: 12px;
+  }
+
+  .page-head-actions {
+    order: -1;
+    align-self: flex-end;
   }
 
   .page-head h1 {

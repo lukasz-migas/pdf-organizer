@@ -284,37 +284,63 @@ export function createApp() {
     link.click();
   }
 
+  /**
+   * Open the browser print dialog for the merged PDF without leaving the page.
+   *
+   * The PDF is loaded in a hidden same-page iframe so print() can be called on it.
+   * If the browser refuses, the PDF opens in a new tab as a fallback.
+   *
+   * @returns {void}
+   */
   function printMergedPdf() {
     if (!state.merged) {
       return;
     }
 
-    const printWindow = window.open(state.merged.url, "_blank", "noopener,noreferrer");
+    removePrintFrame();
+    setStatus(dom, "Preparing print dialog...");
 
-    if (!printWindow) {
-      setStatus(dom, "Print popup was blocked. Allow popups or download the PDF and print it manually.");
-      return;
-    }
+    const frame = document.createElement("iframe");
+    frame.className = "print-frame";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.addEventListener(
+      "load",
+      () => {
+        // Give the built-in PDF viewer a moment to finish rendering before printing.
+        setTimeout(() => {
+          try {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+            setStatus(dom, "Print dialog opened.");
+          } catch (error) {
+            console.error(error);
+            openMergedPdfInNewTab();
+          }
+        }, 500);
+      },
+      { once: true },
+    );
+    frame.src = state.merged.url;
+    document.body.append(frame);
+  }
 
-    setStatus(dom, "Opening PDF in a temporary window for printing...");
+  function openMergedPdfInNewTab() {
+    const opened = window.open(state.merged.url, "_blank");
+    setStatus(
+      dom,
+      opened
+        ? "Could not open the print dialog directly. The PDF opened in a new tab, print it from there."
+        : "Could not open the print dialog. Download the PDF and print it manually.",
+    );
+  }
 
-    const triggerPrint = () => {
-      setTimeout(() => {
-        try {
-          printWindow.focus();
-          printWindow.print();
-          setStatus(dom, "Print dialog opened.");
-        } catch (error) {
-          console.error(error);
-          setStatus(dom, "Direct print failed. Download the PDF and print it manually.");
-        }
-      }, 800);
-    };
-
-    printWindow.addEventListener("load", triggerPrint, { once: true });
+  function removePrintFrame() {
+    document.querySelector(".print-frame")?.remove();
   }
 
   async function resetMergedOutput() {
+    removePrintFrame();
     if (state.merged?.url) {
       URL.revokeObjectURL(state.merged.url);
     }
