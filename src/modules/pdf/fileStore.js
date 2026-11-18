@@ -45,6 +45,10 @@ function inferDocumentType(file) {
     return "whole-page";
   }
 
+  if (basename.startsWith("ebay.co.uk_rtn_return_returnsdetail_")) {
+    return "ebay-return";
+  }
+
   if (basename.startsWith("order-") || basename.startsWith("orders-") || basename.startsWith("ebay")) {
     return "a4-quadrants";
   }

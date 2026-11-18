@@ -1,6 +1,8 @@
+import { getLayoutById } from "../src/modules/layoutRegistry.js";
 import { A4QuadrantsLayout } from "../src/modules/layouts/a4Quadrants.js";
 import { RescaledWholePageLayout } from "../src/modules/layouts/rescaledWholePage.js";
 import { composeLabelsToGrid } from "../src/modules/layouts/helpers.js";
+import { normalizeFiles } from "../src/modules/pdf/fileStore.js";
 
 const { PDFDocument, degrees, rgb } = window.PDFLib;
 const results = document.getElementById("results");
@@ -126,6 +128,37 @@ async function testRescaled() {
   return labels;
 }
 
+/** @returns {Promise<void>} */
+async function testEbayReturn() {
+  const source = await PDFDocument.create();
+  source.addPage([600, 840]);
+  const page = source.addPage([600, 840]);
+  page.drawRectangle({ x: 96, y: 510, width: 408, height: 260, color: rgb(0, 0, 0) });
+  page.drawRectangle({ x: 460, y: 720, width: 20, height: 20, color: rgb(1, 0, 0) });
+  page.drawRectangle({ x: 100, y: 100, width: 400, height: 300, color: rgb(0, 0, 1) });
+  const bytes = await source.save();
+  const [returnFile, otherEbayFile] = await normalizeFiles([
+    new File([bytes], "ebay.co.uk_rtn_Return_ReturnsDetail_returnId=123.pdf"),
+    new File([bytes], "ebay-orders.pdf"),
+  ]);
+  assert(returnFile.pageDocumentTypes.every((type) => type === "ebay-return"), "Expected eBay return default");
+  assert(otherEbayFile.documentType === "a4-quadrants", "Expected other eBay files to default to 2x2");
+
+  const layout = getLayoutById(returnFile.documentType);
+  const labels = await layout.extractLabels(returnFile, [1]);
+  assert(labels.length === 1 && labels[0].sourcePage === 2, "Expected one label from the selected page");
+  const image = await render(labels[0].pdfBuffer);
+  assertSize(image, 300, 420, "eBay return label page size");
+  assertColor(image, 50, 380, [255, 0, 0], "eBay return upright marker");
+  assertColor(image, 11, 7, [0, 0, 0], "eBay return lower-left label edge");
+  assertColor(image, 269, 413, [0, 0, 0], "eBay return upper-right label edge");
+  assertColor(image, 285, 210, [255, 255, 255], "eBay return crop excludes the lower half");
+
+  const merged = await render(await layout.composeOutput(labels, { slotPattern: [3] }));
+  assertSize(merged, 600, 840, "eBay return merged sheet size");
+  assertColor(merged, 350, 380, [255, 0, 0], "eBay return label in selected output slot");
+}
+
 /** @param {object} quadrant @param {object} rescaled @returns {Promise<void>} */
 async function testMixedPartialOutput(quadrant, rescaled) {
   const image = await render(await composeLabelsToGrid([quadrant, rescaled], { slotPattern: [0, 3] }));
@@ -139,8 +172,9 @@ async function testMixedPartialOutput(quadrant, rescaled) {
 try {
   const quadrantLabels = await testQuadrants();
   const rescaledLabels = await testRescaled();
+  await testEbayReturn();
   await testMixedPartialOutput(quadrantLabels[0], rescaledLabels[0]);
-  results.textContent = "PASS: quadrant crops, rescaled rotations, and mixed partial-sheet output";
+  results.textContent = "PASS: quadrant crops, rescaled rotations, eBay returns, and mixed partial-sheet output";
   document.body.dataset.testResult = "passed";
 } catch (error) {
   results.textContent = `FAIL: ${error.stack}`;

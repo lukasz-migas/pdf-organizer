@@ -1,5 +1,6 @@
 import { A4QuadrantsLayout } from "./layouts/a4Quadrants.js";
 import { BottomFortyRotatedLayout } from "./layouts/bottomFortyRotated.js";
+import { EbayReturnLayout } from "./layouts/ebayReturn.js";
 import { RescaledWholePageLayout } from "./layouts/rescaledWholePage.js";
 import { WholePageLayout } from "./layouts/wholePage.js";
 
@@ -8,6 +9,7 @@ const layouts = [
   new WholePageLayout(),
   new RescaledWholePageLayout(),
   new BottomFortyRotatedLayout(),
+  new EbayReturnLayout(),
 ];
 
 export function getLayoutById(id) {

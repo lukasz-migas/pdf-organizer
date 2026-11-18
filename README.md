@@ -25,6 +25,7 @@ The app currently accepts PDF files and supports these label extraction layouts:
 - `1x1`: a whole-page label that should be treated as a single label.
 - `1x1 (rescale)`: a whole-page label scaled to 95% of a half-page label area and centered within it.
 - `2x1 (cropped)`: a label taken from the bottom `40%` of an A4 page, trimmed horizontally, then rotated.
+- `eBay return`: a sideways label centered in the top half of an A4 page, cropped and turned upright to fit one slot in the 2x2 grid.
 
 Each uploaded PDF can be assigned a layout manually from the UI before extraction. The all-pages selector applies one layout to the complete PDF, while the selectors beneath individual page previews allow mixed document types within the same PDF.
 
@@ -71,7 +72,8 @@ To run the label layout checks, open `http://localhost:8000/tests/label-layouts.
 
 - Filenames starting with `vinted-` default to `1x1` when the file is under `100 KB`, and to `2x1 (cropped)` when it is over `100 KB`.
 - Filenames starting with `returnLabel` default to `1x1`.
-- Filenames starting with `order-number`, `orders-<date>`, or `ebay` default to `2x2`.
+- Filenames starting with `ebay.co.uk_rtn_Return_ReturnsDetail_` default to `eBay return`.
+- Filenames starting with `order-number`, `orders-<date>`, or other `ebay` filenames default to `2x2`.
 - Hash-like filenames made of mixed letters and digits default to `2x1 (cropped)`.
 - Everything else defaults to `2x2`.
 
