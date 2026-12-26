@@ -12,9 +12,12 @@ export function getDom() {
     dropZone: document.querySelector("#drop-zone"),
     extractButton: document.querySelector("#extract-button"),
     mergeButton: document.querySelector("#merge-button"),
+    outputFormat: document.querySelector("#output-format"),
+    outputPlanPanel: document.querySelector("#output-plan-panel"),
     outputPlanner: document.querySelector("#output-planner"),
     outputPlanSummary: document.querySelector("#output-plan-summary"),
     resetOutputPlanButton: document.querySelector("#reset-output-plan-button"),
+    dividerField: document.querySelector("#divider-field"),
     dividerToggle: document.querySelector("#divider-toggle"),
     clearButton: document.querySelector("#clear-button"),
     downloadButton: document.querySelector("#download-button"),
@@ -311,7 +314,7 @@ export function renderLabels(dom, labels) {
  * Render merged output thumbnails and return modal-quality preview data.
  *
  * @param {object} dom
- * @param {ArrayBuffer | null} mergedBuffer
+ * @param {Uint8Array | null} mergedBuffer
  * @returns {Promise<Array<object>>}
  */
 export async function renderMergedPreview(dom, mergedBuffer) {

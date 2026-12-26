@@ -1,0 +1,6 @@
+export { checkSource, composeLabels, type ComposeOptions, type OutputFormat, SourcePdfError } from "./compose.ts";
+export { detectLayout } from "./detect.ts";
+export type { Rect, Size } from "./geometry.ts";
+export { createInkMap, type InkMap } from "./ink.ts";
+export { findLabels, getLayout, type Label, type Layout, type LayoutId, LAYOUTS } from "./layouts.ts";
+export { planSheets, SHEET_PATTERNS, type SheetPattern, type Slots } from "./sheets.ts";

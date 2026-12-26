@@ -1,0 +1,19 @@
+{
+  "name": "pdf-organizer",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "bun build engine/index.ts --outfile vendor/label-engine.js --target browser --format esm --minify --banner '/* Built from engine/ with `bun run build`. Do not edit. Includes @cantoo/pdf-lib 2.11.1 and its dependencies, see label-engine.licenses.txt */' && bun run licenses",
+    "licenses": "cd node_modules && tail -n +1 @cantoo/pdf-lib/LICENSE* culori/LICENSE* fflate/LICENSE* html-entities/LICENSE* node-html-better-parser/LICENSE* tslib/LICENSE* > ../vendor/label-engine.licenses.txt",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/bun": "^1.5.0",
+    "pdfjs-dist": "^6.5.438",
+    "typescript": "^7.1.2"
+  }
+}

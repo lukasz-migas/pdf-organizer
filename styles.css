@@ -560,6 +560,11 @@ select:hover {
   gap: 12px;
 }
 
+.check-field[hidden],
+.plan[hidden] {
+  display: none;
+}
+
 .check-field {
   display: inline-flex;
   align-items: center;

@@ -1,83 +1,46 @@
+import { checkSource, detectLayout } from "../../../vendor/label-engine.js";
 import { renderPdfPreviewPages } from "./preview.js";
 
+let nextFileId = 1;
+
 /**
- * Normalize PDF files into file records with source-page previews.
+ * Load PDFs with page previews and a suggested layout for every page.
  *
- * @param {FileList | File[]} fileList
- * @returns {Promise<Array<object>>}
+ * A file that cannot be used is reported and does not stop the others.
+ *
+ * @param {File[]} files
+ * @returns {Promise<{ loaded: Array<object>, failed: Array<{ name: string, reason: string }> }>}
  */
-export async function normalizeFiles(fileList) {
-  const files = Array.from(fileList).filter(
-    (file) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
-  );
+export async function loadPdfFiles(files) {
+  const loaded = [];
+  const failed = [];
 
-  return Promise.all(
-    files.map(async (file, index) => {
-      const arrayBuffer = await file.arrayBuffer();
-      const thumbnails = await renderPdfPreviewPages(arrayBuffer, {
-        thumbnailScale: 0.18,
-        previewScale: 1.2,
-      });
-      const documentType = inferDocumentType(file);
+  for (const file of files) {
+    try {
+      loaded.push(await loadPdfFile(file));
+    } catch (error) {
+      console.error(error);
+      failed.push({ name: file.name, reason: error.message });
+    }
+  }
 
-      return {
-        id: `${file.name}-${file.size}-${index}`,
-        file,
-        arrayBuffer,
-        thumbnails,
-        documentType,
-        pageDocumentTypes: thumbnails.map(() => documentType),
-      };
-    }),
-  );
+  return { loaded, failed };
 }
 
-function inferDocumentType(file) {
-  const filename = file.name;
-  const normalized = filename.trim().toLowerCase();
-  const basename = normalized.replace(/\.pdf$/i, "");
+async function loadPdfFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  await checkSource(bytes);
+  const thumbnails = await renderPdfPreviewPages(bytes, {
+    thumbnailScale: 0.18,
+    previewScale: 1.2,
+    withInk: true,
+  });
 
-  if (basename.startsWith("vinted-")) {
-    return file.size < 100 * 1024 ? "whole-page" : "bottom-40-rotated";
-  }
-
-  if (basename.startsWith("returnlabel")) {
-    return "whole-page";
-  }
-
-  if (basename.startsWith("ebay.co.uk_rtn_return_returnsdetail_")) {
-    return "ebay-return";
-  }
-
-  if (basename.startsWith("order-") || basename.startsWith("orders-") || basename.startsWith("ebay")) {
-    return "a4-quadrants";
-  }
-
-  if (basename.startsWith("vinted") || looksHashLike(basename)) {
-    return "bottom-40-rotated";
-  }
-
-  return "a4-quadrants";
-}
-
-function looksHashLike(basename) {
-  if (basename.length < 10 || basename.length > 48) {
-    return false;
-  }
-
-  if (!/^[a-z0-9_-]+$/i.test(basename)) {
-    return false;
-  }
-
-  const stripped = basename.replaceAll("-", "").replaceAll("_", "");
-  if (stripped.length < 10) {
-    return false;
-  }
-
-  const hasLetters = /[a-z]/i.test(stripped);
-  const hasDigits = /\d/.test(stripped);
-  const vowelCount = (stripped.match(/[aeiou]/gi) ?? []).length;
-  const vowelRatio = vowelCount / stripped.length;
-
-  return hasLetters && hasDigits && vowelRatio < 0.25;
+  return {
+    id: `file-${nextFileId++}`,
+    file,
+    bytes,
+    thumbnails,
+    pageDocumentTypes: thumbnails.map((page) => detectLayout(page.ink, file.name)),
+  };
 }

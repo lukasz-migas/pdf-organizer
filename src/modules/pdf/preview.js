@@ -1,3 +1,5 @@
+import { createInkMap } from "../../../vendor/label-engine.js";
+
 let workerConfigured = false;
 
 /**
@@ -9,12 +11,14 @@ let workerConfigured = false;
  * @property {string} fullDataUrl
  * @property {number} fullWidth
  * @property {number} fullHeight
+ * @property {object} [ink] Where the page is printed on, for finding labels.
  */
 
 /**
  * @typedef {object} PdfPreviewRenderOptions
  * @property {number} [thumbnailScale]
  * @property {number} [previewScale]
+ * @property {boolean} [withInk]
  */
 
 function getPdfJs() {
@@ -35,16 +39,16 @@ function getPdfJs() {
 /**
  * Render every PDF page as a thumbnail and a higher-resolution modal preview.
  *
- * @param {ArrayBuffer} arrayBuffer
+ * @param {Uint8Array} bytes
  * @param {PdfPreviewRenderOptions} [options]
  * @returns {Promise<PdfPreviewPage[]>}
  */
 export async function renderPdfPreviewPages(
-  arrayBuffer,
-  { thumbnailScale = 0.25, previewScale = 1.2 } = {},
+  bytes,
+  { thumbnailScale = 0.25, previewScale = 1.2, withInk = false } = {},
 ) {
   const pdfjsLib = getPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
   const pages = [];
 
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
@@ -60,6 +64,7 @@ export async function renderPdfPreviewPages(
       fullDataUrl: previewCanvas.toDataURL("image/png"),
       fullWidth: previewCanvas.width,
       fullHeight: previewCanvas.height,
+      ink: withInk ? readInk(page, previewCanvas) : undefined,
     });
   }
 
@@ -67,44 +72,55 @@ export async function renderPdfPreviewPages(
 }
 
 /**
- * Render every PDF page as a thumbnail.
+ * Render previews of labels that are cropped from one source page.
  *
- * @param {ArrayBuffer} arrayBuffer
- * @param {number} [scale]
- * @returns {Promise<Array<Pick<PdfPreviewPage, "pageNumber" | "dataUrl" | "width" | "height">>>}
+ * @param {Uint8Array} bytes
+ * @param {number} pageIndex
+ * @param {Array<object>} labels
+ * @returns {Promise<Array<{ previewDataUrl: string, fullPreviewDataUrl: string }>>}
  */
-export async function renderPdfToThumbnails(arrayBuffer, scale = 0.25) {
-  const pdfjsLib = getPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
-  const thumbnails = [];
+export async function renderLabelPreviews(bytes, pageIndex, labels) {
+  const scale = 2;
+  const pdf = await getPdfJs().getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const pageCanvas = await renderPageToCanvas(await pdf.getPage(pageIndex + 1), scale);
 
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber);
-    const canvas = await renderPageToCanvas(page, scale);
-    thumbnails.push({
-      pageNumber,
-      dataUrl: canvas.toDataURL("image/png"),
-      width: canvas.width,
-      height: canvas.height,
-    });
-  }
-
-  return thumbnails;
+  return labels.map((label) => ({
+    previewDataUrl: cropToDataUrl(pageCanvas, label, scale, 0.35),
+    fullPreviewDataUrl: cropToDataUrl(pageCanvas, label, scale, 1),
+  }));
 }
 
-/**
- * Render a zero-based page index to a canvas.
- *
- * @param {ArrayBuffer} arrayBuffer
- * @param {number} pageIndex
- * @param {number} [scale]
- * @returns {Promise<HTMLCanvasElement>}
- */
-export async function renderPdfPageToCanvas(arrayBuffer, pageIndex, scale = 0.35) {
-  const pdfjsLib = getPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
-  const page = await pdf.getPage(pageIndex + 1);
-  return renderPageToCanvas(page, scale);
+function cropToDataUrl(pageCanvas, { crop, turn }, sourceScale, outputScale) {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  const width = crop.width * sourceScale * outputScale;
+  const height = crop.height * sourceScale * outputScale;
+  canvas.width = turn ? height : width;
+  canvas.height = turn ? width : height;
+
+  if (turn) {
+    context.translate(0, canvas.height);
+    context.rotate((-turn * Math.PI) / 180);
+  }
+  context.imageSmoothingQuality = "high";
+  context.drawImage(
+    pageCanvas,
+    crop.x * sourceScale,
+    crop.y * sourceScale,
+    crop.width * sourceScale,
+    crop.height * sourceScale,
+    0,
+    0,
+    width,
+    height,
+  );
+  return canvas.toDataURL("image/png");
+}
+
+function readInk(page, canvas) {
+  const { width, height } = page.getViewport({ scale: 1 });
+  const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  return createInkMap(data, canvas.width, canvas.height, { width, height });
 }
 
 /**
