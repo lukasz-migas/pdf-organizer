@@ -37,6 +37,8 @@ export interface Label {
   optional: boolean;
   /** Part of a picture, which has no size of its own. It prints as large as the space allows. */
   image?: boolean;
+  /** A PNG with one line of text to print below the label, for the sender. Full pages have none. */
+  note?: Uint8Array;
 }
 
 /** Anything narrower or shorter than this is a stray mark, not a label. */
