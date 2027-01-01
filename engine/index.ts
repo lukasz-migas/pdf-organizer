@@ -1,4 +1,4 @@
-export { checkSource, composeLabels, type ComposeOptions, type Offset, type OutputFormat, SourcePdfError } from "./compose.ts";
+export { checkSource, composeLabels, type ComposeOptions, type Offset, type OutputFormat, type Paper, SourcePdfError } from "./compose.ts";
 export { detectLayout, type PageText } from "./detect.ts";
 export type { Rect, Size } from "./geometry.ts";
 export { imageToPdf } from "./image.ts";

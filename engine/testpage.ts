@@ -1,5 +1,5 @@
 import { type PDFPage, rgb, StandardFonts } from "@cantoo/pdf-lib";
-import { A4, type ComposeOptions, createOutput, DEFAULT_MARGIN_MM, LABEL_4X6, MAX_OFFSET_MM, toMargin, toOffset } from "./compose.ts";
+import { type ComposeOptions, createOutput, MAX_OFFSET_MM, toMargin, toOffset, toPaper } from "./compose.ts";
 import { MM } from "./geometry.ts";
 
 export type TestPageOptions = Pick<ComposeOptions, "format" | "marginMm" | "offsetMm">;
@@ -8,6 +8,8 @@ const BLACK = rgb(0, 0, 0);
 const WHITE = rgb(1, 1, 1);
 /** Long side of a bank card, which is the same everywhere. */
 const CARD_MM = 85.6;
+/** The instructions need this much space. Smaller paper gets only the scales. */
+const TEXT_MM = { width: 100, height: 135 };
 
 /**
  * Build a page that shows on plain paper whether a printer scales or moves the
@@ -16,11 +18,10 @@ const CARD_MM = 85.6;
  * labels do move, and are on the folds once the offset is right.
  */
 export async function composeTestPage(options: TestPageOptions = {}): Promise<Uint8Array> {
-  const { format = "a4-2x2" } = options;
-  const { marginMm = DEFAULT_MARGIN_MM[format] } = options;
-  const margin = toMargin(marginMm);
+  const paper = toPaper(options.format);
+  const { size } = paper;
+  const margin = toMargin(options.marginMm, paper);
   const offset = toOffset(options.offsetMm);
-  const size = format === "4x6" ? LABEL_4X6 : A4;
   const output = await createOutput();
   const font = await output.embedFont(StandardFonts.Helvetica);
   const page = output.addPage([size.width, size.height]);
@@ -31,7 +32,7 @@ export async function composeTestPage(options: TestPageOptions = {}): Promise<Ui
   page.drawLine({ start: { x, y: 0 }, end: { x, y: size.height }, dashArray: [6, 4], ...edge });
   page.drawLine({ start: { x: 0, y }, end: { x: size.width, y }, dashArray: [6, 4], ...edge });
 
-  // The rest fits on a 4x6 label, in mm right of and above the middle.
+  // The rest is in mm right of and above the middle.
   const middle = { x: size.width / 2, y: size.height / 2 };
   const point = (right: number, up: number) => ({ x: middle.x + right * MM, y: middle.y + up * MM });
   const line = (from: [number, number], to: [number, number], thickness = 0.5) =>
@@ -43,32 +44,37 @@ export async function composeTestPage(options: TestPageOptions = {}): Promise<Ui
     page.drawText(value, { x: at.x - width / 2, y: at.y, size: fontSize, font, color: BLACK });
   };
 
-  text("Test page", 0, 62, 14);
-  text("1. Print at actual size. This line is as long as a bank card.", 0, 52);
-  line([-CARD_MM / 2, 44], [CARD_MM / 2, 44]);
-  for (const end of [-1, 1]) {
-    line([(end * CARD_MM) / 2, 41], [(end * CARD_MM) / 2, 47], 1);
+  const hasText = size.width >= TEXT_MM.width * MM && size.height >= TEXT_MM.height * MM;
+  if (hasText) {
+    text("Test page", 0, 62, 14);
+    text("1. Print at actual size. This line is as long as a bank card.", 0, 52);
+    line([-CARD_MM / 2, 44], [CARD_MM / 2, 44]);
+    for (const end of [-1, 1]) {
+      line([(end * CARD_MM) / 2, 41], [(end * CARD_MM) / 2, 47], 1);
+    }
+    text("2. Fold the paper in half both ways, then open it again.", 0, 32);
+    text("Set the numbers at the two folds in the app.", 0, 27);
+    text("3. Print this page again. The dashed lines should be on the folds.", 0, -49);
+    text("If the frame is not complete, set a larger margin.", 0, -59);
   }
-  text("2. Fold the paper in half both ways, then open it again.", 0, 32);
-  text("Set the numbers at the two folds in the app.", 0, 27);
 
   // Where the fold is, is where the middle of the print has to go.
+  // Close to the middle when there is no text, so they fit on a label of 50 x 50 mm.
+  const across = hasText ? -28 : -16;
+  const along = hasText ? -25 : -15.5;
   for (let mm = -MAX_OFFSET_MM; mm <= MAX_OFFSET_MM; mm += 1) {
     const length = mm % 5 === 0 ? 3 : 1.5;
-    line([mm, -28 - length], [mm, -28 + length]);
-    line([-25 - length, mm], [-25 + length, mm]);
+    line([mm, across - length], [mm, across + length]);
+    line([along - length, mm], [along + length, mm]);
     if (mm % 5 === 0) {
-      text(String(Math.abs(mm)), mm, -35.5, 8);
-      text(String(Math.abs(mm)), -19, mm - 1, 8);
+      text(String(Math.abs(mm)), mm, across + 4, 8);
+      text(String(Math.abs(mm)), along - 5.5, mm - 1, 8);
     }
   }
-  text("left", -17, -29, 8);
-  text("right", 17.5, -29, 8);
-  text("up", -25, 14.5, 8);
-  text("down", -25, -17, 8);
-
-  text("3. Print this page again. The dashed lines should be on the folds.", 0, -49);
-  text("If the frame is not complete, set a larger margin.", 0, -59);
+  text("left", -14.5, across - 1, 8);
+  text("right", 15, across - 1, 8);
+  text("up", along, 11.5, 8);
+  text("down", along, -13, 8);
 
   // Last, because the space behind a text would hide a part of it.
   page.drawRectangle({
