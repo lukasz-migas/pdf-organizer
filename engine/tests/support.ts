@@ -49,3 +49,17 @@ export async function renderPdf(bytes: Uint8Array): Promise<RenderedPage[]> {
   }
   return pages;
 }
+
+/**
+ * Draw a barcode with bars of 1 to 4 modules, as on a shipping label. [x] and [y]
+ * are its bottom left corner, and [length] is how long the bars are.
+ */
+export function barcode(page: PDFPage, x: number, y: number, bars: "horizontal" | "vertical", { length = 60, count = 48, module = 0.75 } = {}): void {
+  let at = 0;
+  for (let index = 0; index < count; index += 1) {
+    const thickness = module * (1 + ((index * 7) % 4));
+    const size = bars === "vertical" ? { x: x + at, y, width: thickness, height: length } : { x, y: y + at, width: length, height: thickness };
+    page.drawRectangle({ ...size, color: BLACK });
+    at += thickness + module * (1 + ((index * 5) % 3));
+  }
+}

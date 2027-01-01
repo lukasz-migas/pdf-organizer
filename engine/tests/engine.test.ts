@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
-import { checkSource, composeLabels, detectLayout, findLabels, type LayoutId } from "../index.ts";
+import { checkSource, composeLabels, detectLayout, findLabels, type LayoutId, type PageText } from "../index.ts";
 import { findInkBounds } from "../ink.ts";
 import { planSheets } from "../sheets.ts";
-import { A4, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
+import { A4, barcode, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
 
 const MM = 72 / 25.4;
 
@@ -17,6 +17,15 @@ function label(x: number, y: number, width = 243, height = 346) {
 
 const quadrantOrigins: Array<[number, number]> = [[38, 451], [335, 451], [38, 30], [335, 30]];
 const fourLabels = (page: PDFPage) => quadrantOrigins.forEach(([x, y]) => label(x, y)(page));
+
+const instructions = label(50, 500, 495, 300);
+
+/** Lines of text over the whole width, from the top to the bottom of the page. */
+function invoice(page: PDFPage) {
+  for (let y = 60; y < 800; y += 20) {
+    page.drawText("Item 12345 in blue, size M, one piece, sent by post to the buyer of this order", { x: 50, y, size: 13 });
+  }
+}
 
 async function labelsFrom(bytes: Uint8Array, layout: LayoutId, pageIndex = 0) {
   const pages = await renderPdf(bytes);
@@ -38,12 +47,62 @@ describe("detectLayout", () => {
       label(100, 20, 400, 280)(page);
       label(50, 500, 495, 300)(page);
     }, "bottom-40-rotated"],
+    ["sideways label in a renamed PDF", "my label.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      barcode(page, 300, 60, "horizontal");
+      instructions(page);
+    }, "bottom-40-rotated"],
+    ["sideways label at the left edge, high above the bottom", "my label.pdf", A4, (page) => {
+      label(5, 60, 420, 298)(page);
+      barcode(page, 200, 80, "horizontal");
+      instructions(page);
+    }, "bottom-40-rotated"],
+    ["sideways label of Vinted with a line beside it", "vinted-label.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      barcode(page, 300, 60, "horizontal");
+      page.drawLine({ start: { x: 0, y: 310 }, end: { x: 595, y: 310 }, thickness: 1, color: BLACK });
+      instructions(page);
+    }, "bottom-40-rotated"],
+    ["invoice with a random name", "08a63b3e-3364-4a2c.pdf", A4, invoice, "full-page"],
+    ["invoice with an upright barcode", "x.pdf", A4, (page) => {
+      invoice(page);
+      barcode(page, 200, 60, "vertical");
+    }, "full-page"],
+    ["sideways form over the whole page", "x.pdf", A4, (page) => {
+      label(14, 14, 568, 814)(page);
+      barcode(page, 300, 60, "horizontal");
+    }, "full-page"],
+    ...[8, 10, 12].map((pitch): [string, string, [number, number], (page: PDFPage) => void, LayoutId] => [
+      `small table with lines every ${pitch} points`, "x.pdf", A4, (page) => {
+        instructions(page);
+        for (let y = 30; y < 300; y += pitch) {
+          page.drawLine({ start: { x: 100, y }, end: { x: 500, y }, thickness: 1, color: BLACK });
+        }
+      }, "full-page",
+    ]),
     ["eBay return", "ebay.co.uk_rtn_Return_ReturnsDetail_returnId=1.pdf", A4, fourLabels, "ebay-return"],
   ];
   test.each(cases)("%s", async (_name, fileName, size, draw, expected) => {
     const [page] = await renderPdf(await makePdf(size, draw));
     expect(detectLayout(page!.ink, fileName)).toBe(expected);
   });
+});
+
+test("detectLayout reads the direction of the text", async () => {
+  const [page] = await renderPdf(await makePdf(A4, (page) => {
+    label(100, 20, 400, 280)(page);
+    instructions(page);
+  }));
+  const line = { text: "Parcel shop, 1 Example Street", x: 300, y: 700 };
+  const detect = (name: string, ...lines: PageText[]) => detectLayout(page!.ink, name, lines);
+  expect(detect("x.pdf")).toBe("full-page");
+  expect(detect("x.pdf", { ...line, sideways: true })).toBe("bottom-40-rotated");
+  expect(detect("x.pdf", { ...line, sideways: true }, { ...line, text: line.text.repeat(2), sideways: false })).toBe("full-page");
+  // Sideways text above the label says nothing about it.
+  expect(detect("x.pdf", { ...line, y: 200, sideways: true })).toBe("full-page");
+  // The name is a hint for a label without text, but not for upright text such as the totals of an invoice.
+  expect(detect("vinted.pdf")).toBe("bottom-40-rotated");
+  expect(detect("vinted.pdf", { ...line, sideways: false })).toBe("full-page");
 });
 
 describe("findLabels", () => {
@@ -62,6 +121,19 @@ describe("findLabels", () => {
     expect(found!.crop.width).toBeGreaterThanOrEqual(284);
     expect(found!.crop.height).toBeGreaterThanOrEqual(426);
   });
+});
+
+test("findLabels keeps a sideways label whole wherever it sits at the bottom", async () => {
+  for (const [x, y, width, height] of [[5, 20, 420, 298], [150, 60, 440, 298], [170, 10, 420, 240]] as const) {
+    const bytes = await makePdf(A4, (page) => {
+      label(x, y, width, height)(page);
+      instructions(page);
+    });
+    const [found] = await labelsFrom(bytes, "bottom-40-rotated");
+    // With a little space, so a thin border is not cut in half.
+    expect(found!.crop.width).toBeGreaterThanOrEqual(width + 2);
+    expect(found!.crop.height).toBeGreaterThanOrEqual(height + 2);
+  }
 });
 
 describe("composeLabels", () => {
