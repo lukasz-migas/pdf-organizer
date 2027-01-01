@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
-import { checkSource, composeLabels, detectLayout, findLabels, imageToPdf, type LayoutId, type PageText } from "../index.ts";
+import { checkSource, composeLabels, detectLayout, findLabels, imageToPdf, type Label, type LayoutId, type PageText } from "../index.ts";
 import { findInkBounds } from "../ink.ts";
 import { planSheets } from "../sheets.ts";
 import { A4, barcode, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
@@ -273,6 +273,35 @@ describe("composeLabels", () => {
       const [form] = await renderPdf(await composeLabels(pictures.map((it) => ({ ...it, fullPage: true }))));
       const whole = inkOn(form!)!;
       expect(Math.abs(Math.max(whole.width, whole.height) - 287 * MM)).toBeLessThan(2);
+    }
+  });
+
+  test("prints a note below the label and never on it", async () => {
+    const canvas = createCanvas(600, 60);
+    canvas.getContext("2d").fillRect(0, 0, 600, 60);
+    const note = canvas.toBuffer("image/png");
+    for (const [width, height] of [[288, 432], [432, 288], [200, 150]] as const) {
+      const [found] = await labelsFrom(await makePdf([width, height], label(0, 0, width, height)), "whole-page");
+      for (const [format, marginMm] of [["a4-2x2", 5], ["4x6", 2], ["4x6", 0]] as const) {
+        const print = async (it: Label) => (await renderPdf(await composeLabels([it], { format, marginMm })))[0]!;
+        const plain = await print(found!);
+        const noted = await print({ ...found!, note });
+        const margin = marginMm * MM;
+        const ink = inkOn(noted)!;
+        const cell = format === "4x6" ? { width: 288, height: 432 } : { width: 105 * MM, height: 148.5 * MM };
+        // The label ends above an empty line, and the note is 12 points high below it.
+        const line = Array.from({ length: Math.floor(ink.height) }, (_, y) => ink.y + y).find((y) => !inkOn(noted, 0, y, cell.width, .5))!;
+        const shown = inkOn(noted, 0, 0, cell.width, line)!;
+        const below = inkOn(noted, 0, line, cell.width, cell.height - line)!;
+        expect(Math.abs(below.height - 12)).toBeLessThan(1);
+        expect(below.y + below.height).toBeLessThanOrEqual(cell.height - margin + 1);
+        expect(shown.y).toBeGreaterThanOrEqual(margin - 1);
+        const original = inkOn(plain)!;
+        expect(shown.width / shown.height).toBeCloseTo(original.width / original.height, 1);
+        if (width === 200) {
+          expect(Math.abs(shown.width - original.width)).toBeLessThan(1);
+        }
+      }
     }
   });
 

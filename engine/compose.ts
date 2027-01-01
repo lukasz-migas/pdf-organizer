@@ -2,6 +2,7 @@ import {
   degrees,
   PDFDocument,
   type PDFEmbeddedPage,
+  type PDFImage,
   type PDFPage,
   PrintScaling,
   rgb,
@@ -33,11 +34,13 @@ const LABEL_4X6: Size = { width: 4 * 72, height: 6 * 72 };
 /** Most desktop printers cannot print closer than 5 mm to the edge. */
 const DEFAULT_MARGIN_MM: Record<OutputFormat, number> = { "a4-2x2": 5, "4x6": 2 };
 const MAX_MARGIN_MM = 20;
+/** Height of a note in points, and the space it takes with the gap above it. */
+const NOTE = { height: 12, space: 14 };
 
 /**
  * Build the PDF to print. Labels keep their original size unless they are too
- * large for the space, and stay vector graphics. Pictures fill the space. Full
- * pages follow the labels.
+ * large for the space, and stay vector graphics. Pictures fill the space. A note
+ * goes below its label and never on it. Full pages follow the labels.
  */
 export async function composeLabels(labels: readonly Label[], options: ComposeOptions = {}): Promise<Uint8Array> {
   const { format = "a4-2x2", plannedSheets = [], dividers = false } = options;
@@ -94,6 +97,7 @@ interface EmbeddedLabel {
   content: PDFEmbeddedPage;
   /** Clockwise turn from user space to the upright label. */
   rotation: number;
+  note: PDFImage | null;
 }
 
 async function embedLabels(output: PDFDocument, labels: readonly Label[]): Promise<EmbeddedLabel[]> {
@@ -118,9 +122,10 @@ async function embedLabels(output: PDFDocument, labels: readonly Label[]): Promi
       items.map(({ page }) => page),
       items.map(({ box }) => box),
     );
-    items.forEach(({ label, rotation }, index) => {
-      results.set(label, { label, content: contents[index]!, rotation });
-    });
+    for (const [index, { label, rotation }] of items.entries()) {
+      const note = label.note && !label.fullPage ? await output.embedPng(label.note) : null;
+      results.set(label, { label, content: contents[index]!, rotation, note });
+    }
   }
 
   return labels.map((label) => results.get(label)!);
@@ -166,14 +171,15 @@ const TURN_GAIN = 1.1;
 
 /** Draw a label centred in an area, in PDF coordinates, keeping the margin free. */
 function drawInside(page: PDFPage, item: EmbeddedLabel, area: Rect, margin: number): void {
-  const { content } = item;
-  const space = { width: area.width - margin * 2, height: area.height - margin * 2 };
+  const { content, note } = item;
+  const noteSpace = note ? NOTE.space : 0;
+  const space = { width: area.width - margin * 2, height: area.height - margin * 2 - noteSpace };
   const largest = item.label.image ? Infinity : 1;
   const upright = fit(content, item.rotation, space, largest);
   const turned = fit(content, normalizeAngle(item.rotation - 90), space, largest);
   const { rotation, width, height, scale } = turned.scale > upright.scale * TURN_GAIN ? turned : upright;
   const left = area.x + (area.width - width * scale) / 2;
-  const bottom = area.y + (area.height - height * scale) / 2;
+  const bottom = area.y + (area.height + noteSpace - height * scale) / 2;
 
   // pdf-lib turns content around its own bottom left corner.
   page.drawPage(content, {
@@ -183,6 +189,10 @@ function drawInside(page: PDFPage, item: EmbeddedLabel, area: Rect, margin: numb
     yScale: scale,
     rotate: degrees(normalizeAngle(-rotation)),
   });
+  if (note) {
+    const size = note.scaleToFit(space.width, NOTE.height);
+    page.drawImage(note, { x: area.x + (area.width - size.width) / 2, y: bottom - noteSpace, ...size });
+  }
 }
 
 /** Size and scale of turned content in a space. */
