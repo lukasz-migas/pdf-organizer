@@ -27,7 +27,7 @@ The app accepts PDF files and works out the layout of every page from what is pr
 - `eBay return`: a sideways label in the middle of the top half of the page, turned upright.
 - `Full page (not a label)`: a document such as a CN23 customs form. It prints on its own A4 page after the labels.
 
-Labels that share the page with other content are found by their sideways barcode or text. The file name is a hint for `2x1 (cropped)` when there is neither, and the only sign of an `eBay return`. You can change the layout of a whole PDF or of a single page before extraction.
+A `2x1 (cropped)` label shares the page with other content. It is found by its sideways barcode and the clear space around it, and the file name is only a hint. An `eBay return` is still found by its file name. You can change the layout of a whole PDF or of a single page before extraction.
 
 Labels are cropped to their printed area and stay vector graphics, so barcodes keep their original sharpness. PDFs that are damaged or need a password are reported and skipped.
 

@@ -1,11 +1,13 @@
 import { MM, type Rect } from "./geometry.ts";
 import type { InkMap } from "./ink.ts";
 
-/** Bars of a carrier barcode are at least this long. Those of order numbers on invoices are usually shorter. */
-const BAR_LENGTH = 12 * MM;
+/** Bars of a carrier barcode are at least this long. */
+const BAR_LENGTH = 10 * MM;
 /** Thicker bars or wider gaps end a barcode. Generous, because thin gaps blur together in a coarse rendering. */
 const MAX_STRIPE = 10;
 const MIN_BARS = 15;
+/** From one bar to the next, on average. The lines of a table are further apart. */
+const MAX_PITCH = 6.5;
 /** Shortest barcode, measured across its bars. */
 const MIN_EXTENT = 30 * MM;
 
@@ -27,6 +29,7 @@ export function hasBarcode(ink: InkMap, area: Rect, bars: "horizontal" | "vertic
   const acrossScale = horizontal ? scaleY : scaleX;
   const length = Math.round(BAR_LENGTH * alongScale);
   const maxStripe = MAX_STRIPE * acrossScale;
+  const maxPitch = MAX_PITCH * acrossScale;
   const minExtent = MIN_EXTENT * acrossScale;
 
   /** Unbroken ink that ends at the current place, for every line of pixels along the bars. */
@@ -54,7 +57,8 @@ export function hasBarcode(ink: InkMap, area: Rect, bars: "horizontal" | "vertic
       if (stripe > maxStripe) {
         bars = 0;
       }
-      if (bars >= MIN_BARS && across - first >= minExtent) {
+      const extent = across - first;
+      if (bars >= MIN_BARS && extent >= minExtent && extent <= bars * maxPitch) {
         return true;
       }
     }
