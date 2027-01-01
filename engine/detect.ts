@@ -1,7 +1,7 @@
 import { hasBarcode } from "./barcode.ts";
 import type { Rect } from "./geometry.ts";
 import { findInkBounds, type InkMap } from "./ink.ts";
-import { findBottomLabel, getLayout, isLabelSized, type LayoutId } from "./layouts.ts";
+import { findBottomLabel, findIntegratedLabel, getLayout, isLabelSized, type LayoutId } from "./layouts.ts";
 
 /** Half the width of the strip that must be empty between 2x2 labels. */
 const GUTTER = 3;
@@ -21,7 +21,8 @@ const MIN_CHARACTERS = 20;
 /**
  * Work out how labels are arranged on a page.
  *
- * What is printed on the page decides. For a sideways label that shares a page
+ * What is printed on the page decides. Labels that are not told apart by their
+ * size have a large barcode, which forms do not. For a sideways label that shares a page
  * with other content, two of three signs must agree: it stands alone at the
  * bottom, its content is sideways, or the file name looks like one of Vinted.
  *
@@ -46,6 +47,18 @@ export function detectLayout(ink: InkMap, fileName: string, text: readonly PageT
   ];
   if (gutters.every((gutter) => findInkBounds(ink, gutter) === null)) {
     return "a4-quadrants";
+  }
+
+  // Before the integrated page, so a second label is never taken for a dispatch note.
+  const halves = getLayout("a4-halves").regions(ink.page, ink);
+  const hasLabel = (area: Rect) => hasBarcode(ink, area, "vertical") || hasBarcode(ink, area, "horizontal");
+  if (findInkBounds(ink, gutters[1]!) === null && halves.every(hasLabel)) {
+    return "a4-halves";
+  }
+
+  const integrated = findIntegratedLabel(ink);
+  if (integrated && hasBarcode(ink, integrated, "vertical") && textDirection(text, integrated) !== "sideways") {
+    return "integrated";
   }
 
   const alone = findBottomLabel(ink);

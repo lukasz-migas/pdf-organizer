@@ -78,7 +78,8 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
 
   for (const item of embedded.filter(({ label }) => label.fullPage)) {
     const { width, height } = item.label.crop;
-    const sheet = width > height ? { width: A4.height, height: A4.width } : A4;
+    // A wide part of a page, such as a dispatch note, still fits upright.
+    const sheet = width > height && width > A4.width + 1 ? { width: A4.height, height: A4.width } : A4;
     drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), 0);
   }
 

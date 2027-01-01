@@ -27,6 +27,20 @@ function invoice(page: PDFPage) {
   }
 }
 
+const twoLabels = (page: PDFPage) => [20, 441].forEach((y) => {
+  label(20, y, 555, 380)(page);
+  barcode(page, 200, y + 60, "vertical");
+});
+
+/** A dispatch note with the label at the bottom, on the paper that Royal Mail's integrated pages are for. */
+function integratedPage(page: PDFPage) {
+  for (let y = 400; y < 800; y += 20) {
+    page.drawText("1 x Blue jumper, size M, for the buyer of this order. Thank you for shopping with us", { x: 40, y, size: 13 });
+  }
+  label(28, 28, 538, 283)(page);
+  barcode(page, 200, 60, "vertical");
+}
+
 async function labelsFrom(bytes: Uint8Array, layout: LayoutId, pageIndex = 0) {
   const pages = await renderPdf(bytes);
   return findLabels(bytes, pageIndex, pages[pageIndex]!.ink, layout);
@@ -63,6 +77,9 @@ describe("detectLayout", () => {
       page.drawLine({ start: { x: 0, y: 310 }, end: { x: 595, y: 310 }, thickness: 1, color: BLACK });
       instructions(page);
     }, "bottom-40-rotated"],
+    ["two labels, one above the other", "x.pdf", A4, twoLabels, "a4-halves"],
+    ["label under a dispatch note", "08a63b3e-3364-4a2c.pdf", A4, integratedPage, "integrated"],
+    ["two documents without barcodes", "x.pdf", A4, (page) => [30, 440].forEach((y) => label(30, y, 535, 370)(page)), "full-page"],
     ["invoice with a random name", "08a63b3e-3364-4a2c.pdf", A4, invoice, "full-page"],
     ["invoice with an upright barcode", "x.pdf", A4, (page) => {
       invoice(page);
@@ -134,6 +151,26 @@ test("findLabels keeps a sideways label whole wherever it sits at the bottom", a
     expect(found!.crop.width).toBeGreaterThanOrEqual(width + 2);
     expect(found!.crop.height).toBeGreaterThanOrEqual(height + 2);
   }
+});
+
+test("findLabels gives two labels of a 1x2 page", async () => {
+  const labels = await labelsFrom(await makePdf(A4, twoLabels), "a4-halves");
+  expect(labels.map(({ crop }) => [Math.round(crop.width / 5), Math.round(crop.height / 5)])).toEqual([[112, 77], [112, 77]]);
+});
+
+test("findLabels separates a label from its dispatch note", async () => {
+  const bytes = await makePdf(A4, integratedPage);
+  const [found, note, ...rest] = await labelsFrom(bytes, "integrated");
+  expect(rest).toHaveLength(0);
+  expect(found).toMatchObject({ fullPage: false, optional: false });
+  expect(found!.crop.height).toBeLessThan(290);
+  expect(note).toMatchObject({ fullPage: true, optional: true });
+  const [sheet, page] = await renderPdf(await composeLabels([note!, found!]));
+  // The note is not turned or shrunk, and nothing of the label is on it.
+  expect([sheet, page].every((it) => it!.height > it!.width)).toBe(true);
+  const original = inkOn((await renderPdf(bytes))[0]!, 0, 0, 595, 450)!;
+  expect(Math.abs(inkOn(page!)!.height - original.height)).toBeLessThan(2);
+  expect(Math.abs(inkOn(page!)!.width - original.width)).toBeLessThan(2);
 });
 
 describe("composeLabels", () => {

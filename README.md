@@ -23,6 +23,8 @@ The app accepts PDF files and works out the layout of every page from what is pr
 
 - `2x2`: up to four labels, one in each quarter of the page. Blank quarters are skipped.
 - `1x1`: one label anywhere on the page, such as a 10x15 cm page or a label in the corner of an A4 page.
+- `1x2`: two labels, one above the other.
+- `Label with dispatch note`: a label at the bottom of an A4 page, under a dispatch note. The note prints on its own A4 page after the labels.
 - `2x1 (cropped)`: a sideways label in the bottom `40%` of the page, turned upright.
 - `eBay return`: a sideways label in the middle of the top half of the page, turned upright.
 - `Full page (not a label)`: a document such as a CN23 customs form. It prints on its own A4 page after the labels.
