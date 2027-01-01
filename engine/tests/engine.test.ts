@@ -4,6 +4,7 @@ import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
 import { checkSource, composeLabels, composeTestPage, detectLayout, findLabels, imageToPdf, type Label, type LayoutId, type PageText } from "../index.ts";
 import { findInkBounds } from "../ink.ts";
 import { planSheets } from "../sheets.ts";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { A4, barcode, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
 
 const MM = 72 / 25.4;
@@ -384,6 +385,14 @@ describe("composeLabels", () => {
       expect(Math.abs(after!.width - before!.width)).toBeLessThan(0.6);
       expect(sameForm).toEqual(form!);
     }
+    const lines = async (offsetMm?: { right: number; down: number }) => {
+      const [page] = await renderPdf(await composeLabels(labels.slice(1), { dividers: true, offsetMm }));
+      return [inkOn(page!, 250, 0, 100, 10)!.x, inkOn(page!, 585, 370, 10, 100)!.y];
+    };
+    const [x, y] = await lines();
+    const [movedX, movedY] = await lines({ right: 2, down: -1.5 });
+    expect(Math.abs(movedX! - x! - 2 * MM)).toBeLessThan(0.6);
+    expect(Math.abs(movedY! - y! + 1.5 * MM)).toBeLessThan(0.6);
     for (const right of [-10.5, 11, Number.NaN]) {
       await expect(composeLabels(labels, { offsetMm: { right, down: 0 } })).rejects.toThrow("offset");
     }
@@ -398,20 +407,45 @@ describe("composeLabels", () => {
   });
 });
 
-test("composeTestPage moves the edges of the labels but not the scales", async () => {
-  for (const [format, width, height] of [["a4-2x2", 210 * MM, 297 * MM], ["4x6", 288, 432]] as const) {
-    const [page, ...rest] = await renderPdf(await composeTestPage({ format, marginMm: 2, offsetMm: { right: 4, down: 3 } }));
-    expect(rest).toHaveLength(0);
-    expect(Math.abs(page!.width - width)).toBeLessThan(1);
-    // The dashed line of the edge, at the very top of the page.
-    const edge = inkOn(page!, 20, 0, width - 40, 2)!;
-    expect(Math.abs(edge.x + edge.width / 2 - width / 2 - 4 * MM)).toBeLessThan(0.6);
-    // The long marks of the scale below the middle, from 10 left to 10 right.
-    const scale = inkOn(page!, width / 2 - 12 * MM, height / 2 + 25.5 * MM, 24 * MM, 0.5 * MM)!;
-    expect(Math.abs(scale.x + scale.width / 2 - width / 2)).toBeLessThan(0.6);
-    // The marks are half a point wide, and their edges blur into the next pixels.
-    expect(Math.abs(scale.width - 20 * MM)).toBeLessThan(1.6);
-  }
+describe("composeTestPage", () => {
+  test("moves the edges of the labels but not the scales", async () => {
+    for (const [format, width, height] of [["a4-2x2", 210 * MM, 297 * MM], ["4x6", 288, 432]] as const) {
+      const [page, ...rest] = await renderPdf(await composeTestPage({ format, marginMm: 6, offsetMm: { right: 4, down: 3 } }));
+      expect(rest).toHaveLength(0);
+      expect(Math.abs(page!.width - width)).toBeLessThan(1);
+      const middle = ({ x, width }: { x: number; width: number }) => x + width / 2;
+      // The dashed lines, where they meet the top and the left side of the page.
+      const down = inkOn(page!, 20, 0, width - 40, 2)!;
+      expect(Math.abs(middle(down) - width / 2 - 4 * MM)).toBeLessThan(0.6);
+      const across = inkOn(page!, 0, 20, 5, height - 40)!;
+      expect(Math.abs(across.y + across.height / 2 - height / 2 - 3 * MM)).toBeLessThan(0.6);
+      // The left side of the frame, and its top.
+      expect(Math.abs(inkOn(page!, 5 * MM, 15 * MM, 10 * MM, 3)!.x - 10 * MM)).toBeLessThan(1);
+      expect(Math.abs(inkOn(page!, 15 * MM, 1 * MM, 3, 12 * MM)!.y - 9 * MM)).toBeLessThan(1);
+      // The long marks of the scale below the middle, from 10 left to 10 right. Their edges blur into the next pixels.
+      const scale = inkOn(page!, width / 2 - 12 * MM, height / 2 + 25.5 * MM, 24 * MM, 0.5 * MM)!;
+      expect(Math.abs(middle(scale) - width / 2)).toBeLessThan(0.6);
+      expect(Math.abs(scale.width - 20 * MM)).toBeLessThan(1.6);
+    }
+  });
+
+  test("keeps the frame complete behind the text", async () => {
+    for (const marginMm of [2, 5, 12]) {
+      const [page] = await renderPdf(await composeTestPage({ format: "4x6", marginMm, offsetMm: { right: -2, down: 0 } }));
+      const right = 288 - (marginMm + 2) * MM;
+      for (let y = marginMm * MM + 2; y < 432 - marginMm * MM - 2; y += 1) {
+        expect(inkOn(page!, right - 1.5, y, 3, 1)).not.toBeNull();
+      }
+    }
+  });
+
+  test("says which way to move", async () => {
+    const pdf = await getDocument({ data: await composeTestPage(), verbosity: 0 }).promise;
+    const { items } = await (await pdf.getPage(1)).getTextContent();
+    const at = (word: string) => items.flatMap((it) => ("str" in it && it.str === word ? [it.transform] : []))[0]!;
+    expect(at("left")[4]).toBeLessThan(at("right")[4]);
+    expect(at("up")[5]).toBeGreaterThan(at("down")[5]);
+  });
 });
 
 test("planSheets prints fuller planned sheets first and a part-filled new sheet last", () => {

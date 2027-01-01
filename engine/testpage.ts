@@ -30,14 +30,6 @@ export async function composeTestPage(options: TestPageOptions = {}): Promise<Ui
   const y = size.height / 2 + offset.y;
   page.drawLine({ start: { x, y: 0 }, end: { x, y: size.height }, dashArray: [6, 4], ...edge });
   page.drawLine({ start: { x: 0, y }, end: { x: size.width, y }, dashArray: [6, 4], ...edge });
-  page.drawRectangle({
-    x: margin + offset.x,
-    y: margin + offset.y,
-    width: size.width - margin * 2,
-    height: size.height - margin * 2,
-    borderWidth: 0.75,
-    borderColor: BLACK,
-  });
 
   // The rest fits on a 4x6 label, in mm right of and above the middle.
   const middle = { x: size.width / 2, y: size.height / 2 };
@@ -77,6 +69,16 @@ export async function composeTestPage(options: TestPageOptions = {}): Promise<Ui
 
   text("3. Print this page again. The dashed lines should be on the folds.", 0, -49);
   text("If the frame is not complete, set a larger margin.", 0, -59);
+
+  // Last, because the space behind a text would hide a part of it.
+  page.drawRectangle({
+    x: margin + offset.x,
+    y: margin + offset.y,
+    width: size.width - margin * 2,
+    height: size.height - margin * 2,
+    borderWidth: 0.75,
+    borderColor: BLACK,
+  });
   return output.save();
 }
 
