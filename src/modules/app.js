@@ -177,7 +177,7 @@ export function createApp() {
               sourcePage: pageIndex + 1,
               label,
               ...previews[labelIndex],
-              selected: true,
+              selected: !label.optional,
             })),
           );
         }

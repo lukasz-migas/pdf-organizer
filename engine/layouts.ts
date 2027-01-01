@@ -1,7 +1,14 @@
 import { MM, padWithin, type Rect, type Size } from "./geometry.ts";
 import { findInkBounds, type InkMap } from "./ink.ts";
 
-export type LayoutId = "a4-quadrants" | "whole-page" | "bottom-40-rotated" | "ebay-return" | "full-page";
+export type LayoutId =
+  | "a4-quadrants"
+  | "a4-halves"
+  | "whole-page"
+  | "integrated"
+  | "bottom-40-rotated"
+  | "ebay-return"
+  | "full-page";
 
 /** Where labels sit on a source page. */
 export interface Layout {
@@ -13,6 +20,8 @@ export interface Layout {
   fullPage: boolean;
   /** Areas that hold one label each, in reading order. */
   regions: (page: Size, ink: InkMap) => Rect[];
+  /** A document beside the labels, which prints as a full page for those who want it. */
+  note?: (page: Size, ink: InkMap) => Rect;
 }
 
 /** One label to print: a crop of a source page that is never rasterised. */
@@ -24,12 +33,18 @@ export interface Label {
   crop: Rect;
   turn: 0 | 90;
   fullPage: boolean;
+  /** Not needed on the parcel, such as a dispatch note. */
+  optional: boolean;
 }
 
 /** Anything narrower or shorter than this is a stray mark, not a label. */
 const MIN_LABEL_SIDE = 72;
 /** Slightly more than A6 and 4x6 inch, the largest usual labels. */
 const MAX_LABEL = { short: 320, long: 455 };
+/** The label of an integrated page is wider, up to 190 by 105 mm. */
+const MAX_INTEGRATED: Size = { width: 545, height: 320 };
+/** Without a clear label, an integrated page is cut where its paper is perforated: 123 mm above the bottom. */
+const PERFORATION = 123 * MM;
 /** Empty space above a label. More than between the lines or paragraphs of a text. */
 const CLEAR_SPACE = 6 * MM;
 /** Keeps thin outer borders whole after measuring them on a coarse rendering. */
@@ -52,6 +67,23 @@ export const LAYOUTS: readonly Layout[] = [
           height: height / 2,
         })),
       ),
+  },
+  {
+    id: "a4-halves",
+    name: "1x2",
+    turn: 0,
+    fullPage: false,
+    regions: ({ width, height }) => [0, 1].map((row) => ({ x: 0, y: (row * height) / 2, width, height: height / 2 })),
+  },
+  {
+    id: "integrated",
+    name: "Label with dispatch note",
+    turn: 0,
+    fullPage: false,
+    regions: ({ width, height }, ink) => [
+      findIntegratedLabel(ink) ?? { x: 0, y: height - PERFORATION, width, height: PERFORATION },
+    ],
+    note: ({ width, height }, ink) => ({ x: 0, y: 0, width, height: findIntegratedLabel(ink)?.y ?? height - PERFORATION }),
   },
   { id: "whole-page", name: "1x1", turn: 0, fullPage: false, regions: wholePage },
   {
@@ -88,23 +120,29 @@ export function getLayout(id: LayoutId): Layout {
 
 /**
  * Find the labels on one page. Each crop follows the printed area, so labels
- * stay whole wherever they sit, and blank areas give no label.
+ * stay whole wherever they sit, and blank areas give no label. A dispatch note
+ * comes last.
  */
 export function findLabels(source: Uint8Array, pageIndex: number, ink: InkMap, layoutId: LayoutId): Label[] {
-  const { turn, fullPage, regions } = getLayout(layoutId);
+  const { turn, fullPage, regions, note } = getLayout(layoutId);
 
-  return regions(ink.page, ink).flatMap((region) => {
+  const labels = regions(ink.page, ink).flatMap((region) => {
     const bounds = findInkBounds(ink, region);
     if (!bounds || bounds.width < MIN_LABEL_SIDE || bounds.height < MIN_LABEL_SIDE) {
       return [];
     }
     const crop = fullPage ? region : padWithin(bounds, CROP_PADDING, region);
-    return [{ source, pageIndex, crop, turn, fullPage }];
+    return [{ source, pageIndex, crop, turn, fullPage, optional: false }];
   });
+  const noteArea = note?.(ink.page, ink);
+  if (noteArea && findInkBounds(ink, noteArea)) {
+    labels.push({ source, pageIndex, crop: noteArea, turn, fullPage: true, optional: true });
+  }
+  return labels;
 }
 
 /** Whether something is small enough for a label. */
-export function isLabelSized({ width, height }: Rect): boolean {
+export function isLabelSized({ width, height }: Size): boolean {
   return Math.min(width, height) <= MAX_LABEL.short && Math.max(width, height) <= MAX_LABEL.long;
 }
 
@@ -113,6 +151,15 @@ export function isLabelSized({ width, height }: Rect): boolean {
  * when nothing there has the size of a label and clear space around it.
  */
 export function findBottomLabel(ink: InkMap): Rect | null {
+  return findBottomBlock(ink, isLabelSized);
+}
+
+/** Like {@link findBottomLabel}, for the wider label of an integrated page. */
+export function findIntegratedLabel(ink: InkMap): Rect | null {
+  return findBottomBlock(ink, ({ width, height }) => width <= MAX_INTEGRATED.width && height <= MAX_INTEGRATED.height);
+}
+
+function findBottomBlock(ink: InkMap, fits: (size: Size) => boolean): Rect | null {
   const { width, height } = ink.page;
   const step = height / ink.rows;
   let wasClear = false;
@@ -122,7 +169,7 @@ export function findBottomLabel(ink: InkMap): Rect | null {
     const isClear = findInkBounds(ink, { x: 0, y: y - CLEAR_SPACE, width, height: CLEAR_SPACE }) === null;
     if (isClear && !wasClear) {
       const bounds = findInkBounds(ink, { x: 0, y, width, height: height - y });
-      if (bounds && isLabelSized(bounds) && Math.min(bounds.width, bounds.height) >= MIN_LABEL_SIDE) {
+      if (bounds && fits(bounds) && Math.min(bounds.width, bounds.height) >= MIN_LABEL_SIDE) {
         return padWithin(bounds, CROP_PADDING, { x: 0, y: 0, width, height });
       }
     }
