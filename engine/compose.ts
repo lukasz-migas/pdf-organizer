@@ -24,16 +24,25 @@ export interface ComposeOptions {
    * Defaults to 5 mm on A4 sheets and 2 mm on 4x6 labels.
    */
   marginMm?: number;
+  /** Moves labels and cutting lines, for a printer that prints a little off. Full pages stay where they are. */
+  offsetMm?: Offset;
+}
+
+/** How far to move the print, from -10 to 10 mm each way. */
+export interface Offset {
+  right: number;
+  down: number;
 }
 
 /** A source PDF that cannot be used. The message is meant for the user. */
 export class SourcePdfError extends Error {}
 
-const A4: Size = { width: 210 * MM, height: 297 * MM };
-const LABEL_4X6: Size = { width: 4 * 72, height: 6 * 72 };
+export const A4: Size = { width: 210 * MM, height: 297 * MM };
+export const LABEL_4X6: Size = { width: 4 * 72, height: 6 * 72 };
 /** Most desktop printers cannot print closer than 5 mm to the edge. */
-const DEFAULT_MARGIN_MM: Record<OutputFormat, number> = { "a4-2x2": 5, "4x6": 2 };
+export const DEFAULT_MARGIN_MM: Record<OutputFormat, number> = { "a4-2x2": 5, "4x6": 2 };
 const MAX_MARGIN_MM = 20;
+export const MAX_OFFSET_MM = 10;
 /** Height of a note in points, and the space it takes with the gap above it. */
 const NOTE = { height: 12, space: 14 };
 
@@ -45,21 +54,17 @@ const NOTE = { height: 12, space: 14 };
 export async function composeLabels(labels: readonly Label[], options: ComposeOptions = {}): Promise<Uint8Array> {
   const { format = "a4-2x2", plannedSheets = [], dividers = false } = options;
   const { marginMm = DEFAULT_MARGIN_MM[format] } = options;
-  if (!(marginMm >= 0 && marginMm <= MAX_MARGIN_MM)) {
-    throw new RangeError(`The margin must be from 0 to ${MAX_MARGIN_MM} mm.`);
-  }
-  const margin = marginMm * MM;
+  const margin = toMargin(marginMm);
+  const offset = toOffset(options.offsetMm);
 
-  const output = await PDFDocument.create();
-  // Viewers should not shrink the sheet, which would move labels off their stock.
-  output.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
+  const output = await createOutput();
 
   const embedded = await embedLabels(output, labels);
   const stickers = embedded.filter(({ label }) => !label.fullPage);
 
   if (format === "4x6") {
     for (const item of stickers) {
-      drawInside(output.addPage([LABEL_4X6.width, LABEL_4X6.height]), item, wholeArea(LABEL_4X6), margin);
+      drawInside(output.addPage([LABEL_4X6.width, LABEL_4X6.height]), item, move(wholeArea(LABEL_4X6), offset), margin);
     }
   } else {
     const remaining = [...stickers];
@@ -71,11 +76,11 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
       for (const slot of slots) {
         const item = remaining.shift();
         if (item) {
-          drawInside(page, item, slotArea(slot), margin);
+          drawInside(page, item, move(slotArea(slot), offset), margin);
         }
       }
       if (dividers) {
-        drawDividers(page);
+        drawDividers(page, offset);
       }
     }
   }
@@ -90,6 +95,29 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
   }
 
   return output.save();
+}
+
+/** An empty PDF that viewers do not shrink, which would move labels off their stock. */
+export async function createOutput(): Promise<PDFDocument> {
+  const output = await PDFDocument.create();
+  output.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
+  return output;
+}
+
+/** The margin in points. */
+export function toMargin(marginMm: number): number {
+  if (!(marginMm >= 0 && marginMm <= MAX_MARGIN_MM)) {
+    throw new RangeError(`The margin must be from 0 to ${MAX_MARGIN_MM} mm.`);
+  }
+  return marginMm * MM;
+}
+
+/** The offset in points, in PDF coordinates. */
+export function toOffset({ right, down }: Offset = { right: 0, down: 0 }): { x: number; y: number } {
+  if (![right, down].every((mm) => Math.abs(mm) <= MAX_OFFSET_MM)) {
+    throw new RangeError(`The offset must be from -${MAX_OFFSET_MM} to ${MAX_OFFSET_MM} mm.`);
+  }
+  return { x: right * MM, y: -down * MM };
 }
 
 interface EmbeddedLabel {
@@ -203,10 +231,16 @@ function fit(content: Size, rotation: number, space: Size, largest: number): Siz
   return { rotation, width, height, scale: Math.min(largest, space.width / width, space.height / height) };
 }
 
-function drawDividers(page: PDFPage): void {
+function drawDividers(page: PDFPage, offset: { x: number; y: number }): void {
   const line = { thickness: 0.5, color: rgb(0.2, 0.2, 0.2) };
-  page.drawLine({ start: { x: A4.width / 2, y: 0 }, end: { x: A4.width / 2, y: A4.height }, ...line });
-  page.drawLine({ start: { x: 0, y: A4.height / 2 }, end: { x: A4.width, y: A4.height / 2 }, ...line });
+  const x = A4.width / 2 + offset.x;
+  const y = A4.height / 2 + offset.y;
+  page.drawLine({ start: { x, y: 0 }, end: { x, y: A4.height }, ...line });
+  page.drawLine({ start: { x: 0, y }, end: { x: A4.width, y }, ...line });
+}
+
+function move(area: Rect, offset: { x: number; y: number }): Rect {
+  return { ...area, x: area.x + offset.x, y: area.y + offset.y };
 }
 
 function wholeArea({ width, height }: Size): Rect {
