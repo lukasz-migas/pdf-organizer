@@ -27,7 +27,7 @@ export interface Label {
 }
 
 /** Anything narrower or shorter than this is a stray mark, not a label. */
-const MIN_LABEL_SIDE = 72;
+export const MIN_LABEL_SIDE = 72;
 /** Keeps thin outer borders whole after measuring them on a coarse rendering. */
 const CROP_PADDING = 2;
 

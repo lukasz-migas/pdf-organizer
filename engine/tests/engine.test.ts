@@ -3,7 +3,7 @@ import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
 import { checkSource, composeLabels, detectLayout, findLabels, type LayoutId } from "../index.ts";
 import { findInkBounds } from "../ink.ts";
 import { planSheets } from "../sheets.ts";
-import { A4, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
+import { A4, barcode, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
 
 const MM = 72 / 25.4;
 
@@ -17,6 +17,15 @@ function label(x: number, y: number, width = 243, height = 346) {
 
 const quadrantOrigins: Array<[number, number]> = [[38, 451], [335, 451], [38, 30], [335, 30]];
 const fourLabels = (page: PDFPage) => quadrantOrigins.forEach(([x, y]) => label(x, y)(page));
+
+const instructions = label(50, 500, 495, 300);
+
+/** Lines of text over the whole width, from the top to the bottom of the page. */
+function invoice(page: PDFPage) {
+  for (let y = 60; y < 800; y += 20) {
+    page.drawText("Item 12345 in blue, size M, one piece, sent by post to the buyer of this order", { x: 50, y, size: 13 });
+  }
+}
 
 async function labelsFrom(bytes: Uint8Array, layout: LayoutId, pageIndex = 0) {
   const pages = await renderPdf(bytes);
@@ -38,12 +47,41 @@ describe("detectLayout", () => {
       label(100, 20, 400, 280)(page);
       label(50, 500, 495, 300)(page);
     }, "bottom-40-rotated"],
+    ["sideways label in a renamed PDF", "my label.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      barcode(page, 300, 60, "horizontal");
+      instructions(page);
+    }, "bottom-40-rotated"],
+    ["invoice with a random name", "08a63b3e-3364-4a2c.pdf", A4, invoice, "full-page"],
+    ["invoice with an upright barcode", "x.pdf", A4, (page) => {
+      invoice(page);
+      barcode(page, 200, 60, "vertical");
+    }, "full-page"],
+    ["invoice with a long table", "x.pdf", A4, (page) => {
+      for (let line = 0; line < 60; line += 1) {
+        page.drawLine({ start: { x: 40, y: 30 + line * 12 }, end: { x: 555, y: 30 + line * 12 }, thickness: 1, color: BLACK });
+      }
+    }, "full-page"],
     ["eBay return", "ebay.co.uk_rtn_Return_ReturnsDetail_returnId=1.pdf", A4, fourLabels, "ebay-return"],
   ];
   test.each(cases)("%s", async (_name, fileName, size, draw, expected) => {
     const [page] = await renderPdf(await makePdf(size, draw));
     expect(detectLayout(page!.ink, fileName)).toBe(expected);
   });
+});
+
+test("detectLayout reads the direction of the text when there is no barcode", async () => {
+  const bytes = await makePdf(A4, (page) => {
+    label(100, 20, 400, 280)(page);
+    instructions(page);
+  });
+  const [page] = await renderPdf(bytes);
+  const line = { text: "Parcel shop, 1 Example Street", x: 300, y: 700 };
+  expect(detectLayout(page!.ink, "x.pdf")).toBe("full-page");
+  expect(detectLayout(page!.ink, "x.pdf", [{ ...line, sideways: true }])).toBe("bottom-40-rotated");
+  expect(detectLayout(page!.ink, "x.pdf", [{ ...line, sideways: true }, { ...line, text: line.text.repeat(2), sideways: false }])).toBe("full-page");
+  // Sideways text above the label says nothing about it.
+  expect(detectLayout(page!.ink, "x.pdf", [{ ...line, y: 200, sideways: true }])).toBe("full-page");
 });
 
 describe("findLabels", () => {
