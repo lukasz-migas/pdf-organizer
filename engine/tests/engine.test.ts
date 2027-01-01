@@ -258,6 +258,15 @@ describe("composeLabels", () => {
     expect(pages.map(({ width, height }) => [Math.round(width), Math.round(height)])).toEqual(Array(4).fill([288, 432]));
   });
 
+  test("ignores planned sheets when a page has one label", async () => {
+    // The website still sends the plan for A4 after a change to 4x6.
+    const [found] = await labelsFrom(await makePdf([200, 300], label(0, 0, 200, 300)), "whole-page");
+    for (const plannedSheets of [[[0, 1, 2, 3]], [[0, 1], [1]], [[3]]]) {
+      const pages = await renderPdf(await composeLabels(Array(5).fill(found!), { format: "4x6", plannedSheets }));
+      expect(pages.map((page) => Math.round(inkOn(page)!.width / 50))).toEqual([4, 4, 4, 4, 4]);
+    }
+  });
+
   test("prints on any paper, and on the free spots of any sheet", async () => {
     const [found] = await labelsFrom(await makePdf([200, 300], label(0, 0, 200, 300)), "whole-page");
     const labels = [found!, found!, found!];

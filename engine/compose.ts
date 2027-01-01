@@ -30,7 +30,7 @@ export type OutputFormat = keyof typeof PAPERS;
 export interface ComposeOptions {
   /** A name for a common paper, or any other paper. */
   format?: OutputFormat | Paper;
-  /** Free slots on each planned sheet. Extra labels go on new sheets. */
+  /** Free slots on each planned sheet. Extra labels go on new sheets. Ignored when a page has one label. */
   plannedSheets?: readonly Slots[];
   /** Draw cutting lines between the labels on a sheet. */
   dividers?: boolean;
@@ -78,8 +78,9 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
   const embedded = await embedLabels(output, labels);
   const stickers = embedded.filter(({ label }) => !label.fullPage);
 
+  const perSheet = paper.columns * paper.rows;
   const remaining = [...stickers];
-  for (const slots of planSheets(stickers.length, plannedSheets, paper.columns * paper.rows)) {
+  for (const slots of planSheets(stickers.length, perSheet > 1 ? plannedSheets : [], perSheet)) {
     if (!remaining.length) {
       break;
     }
