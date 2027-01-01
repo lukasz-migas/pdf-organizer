@@ -1,4 +1,4 @@
-/** Slots on a 2x2 sheet: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
+/** Slots on a sheet, row by row. With 2x2: 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
 export type Slots = readonly number[];
 
 /** Free slots on a sheet that may already be partly used. */
@@ -20,20 +20,20 @@ export const SHEET_PATTERNS: readonly SheetPattern[] = [
   { id: "single-top-right", name: "1-up TR", slots: [1] },
 ];
 
-const FULL_SHEET: Slots = [0, 1, 2, 3];
-
 /**
- * Choose the slots to fill on each sheet, in printing order.
+ * Choose the slots to fill on each sheet, in printing order. A new sheet has
+ * `perSheet` of them.
  *
  * Planned sheets are used first and new full sheets take the remaining labels.
  * Fuller sheets print first, sheets with the same free slots stay together, and
  * a new sheet that will not be filled comes last.
  */
-export function planSheets(labelCount: number, planned: readonly Slots[]): Slots[] {
+export function planSheets(labelCount: number, planned: readonly Slots[], perSheet = 4): Slots[] {
+  const full: Slots = Array.from({ length: perSheet }, (_, slot) => slot);
   const extra = Math.max(0, labelCount - planned.reduce((total, slots) => total + slots.length, 0));
-  const sheets = [...planned, ...Array<Slots>(Math.floor(extra / FULL_SHEET.length)).fill(FULL_SHEET)];
+  const sheets = [...planned, ...Array<Slots>(Math.floor(extra / perSheet)).fill(full)];
   const firstUse = (slots: Slots) => sheets.findIndex((sheet) => sheet.join() === slots.join());
   const ordered = [...sheets].sort((left, right) => right.length - left.length || firstUse(left) - firstUse(right));
-  const rest = extra % FULL_SHEET.length;
-  return rest ? [...ordered, FULL_SHEET.slice(0, rest)] : ordered;
+  const rest = extra % perSheet;
+  return rest ? [...ordered, full.slice(0, rest)] : ordered;
 }

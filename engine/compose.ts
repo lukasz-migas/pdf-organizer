@@ -11,17 +11,32 @@ import { MM, type Rect, type Size, toPdfBox } from "./geometry.ts";
 import type { Label } from "./layouts.ts";
 import { planSheets, type Slots } from "./sheets.ts";
 
-export type OutputFormat = "a4-2x2" | "4x6";
+/** A page with labels of one size, side by side. With one label, it is a label of its own. */
+export interface Paper {
+  widthMm: number;
+  heightMm: number;
+  columns: number;
+  rows: number;
+}
+
+/** The papers of the website. */
+const PAPERS = {
+  "a4-2x2": { widthMm: 210, heightMm: 297, columns: 2, rows: 2 },
+  "4x6": { widthMm: 101.6, heightMm: 152.4, columns: 1, rows: 1 },
+} satisfies Record<string, Paper>;
+
+export type OutputFormat = keyof typeof PAPERS;
 
 export interface ComposeOptions {
-  format?: OutputFormat;
-  /** Free slots on each planned A4 sheet. Extra labels go on new sheets. */
+  /** A name for a common paper, or any other paper. */
+  format?: OutputFormat | Paper;
+  /** Free slots on each planned sheet. Extra labels go on new sheets. */
   plannedSheets?: readonly Slots[];
-  /** Draw cutting lines between the labels on A4 sheets. */
+  /** Draw cutting lines between the labels on a sheet. */
   dividers?: boolean;
   /**
    * Space to keep free around each label, from 0 to 20 mm. Full pages ignore it.
-   * Defaults to 5 mm on A4 sheets and 2 mm on 4x6 labels.
+   * Defaults to 5 mm on sheets and 2 mm on single labels.
    */
   marginMm?: number;
   /** Moves labels and cutting lines, for a printer that prints a little off. Full pages stay where they are. */
@@ -37,10 +52,10 @@ export interface Offset {
 /** A source PDF that cannot be used. The message is meant for the user. */
 export class SourcePdfError extends Error {}
 
-export const A4: Size = { width: 210 * MM, height: 297 * MM };
-export const LABEL_4X6: Size = { width: 4 * 72, height: 6 * 72 };
+const A4: Size = { width: 210 * MM, height: 297 * MM };
 /** Most desktop printers cannot print closer than 5 mm to the edge. */
-export const DEFAULT_MARGIN_MM: Record<OutputFormat, number> = { "a4-2x2": 5, "4x6": 2 };
+const SHEET_MARGIN_MM = 5;
+const LABEL_MARGIN_MM = 2;
 const MAX_MARGIN_MM = 20;
 export const MAX_OFFSET_MM = 10;
 /** Height of a note in points, and the space it takes with the gap above it. */
@@ -52,9 +67,10 @@ const NOTE = { height: 12, space: 14 };
  * goes below its label and never on it. Full pages follow the labels.
  */
 export async function composeLabels(labels: readonly Label[], options: ComposeOptions = {}): Promise<Uint8Array> {
-  const { format = "a4-2x2", plannedSheets = [], dividers = false } = options;
-  const { marginMm = DEFAULT_MARGIN_MM[format] } = options;
-  const margin = toMargin(marginMm);
+  const { plannedSheets = [], dividers = false } = options;
+  const paper = toPaper(options.format);
+  const { size } = paper;
+  const margin = toMargin(options.marginMm, paper);
   const offset = toOffset(options.offsetMm);
 
   const output = await createOutput();
@@ -62,26 +78,20 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
   const embedded = await embedLabels(output, labels);
   const stickers = embedded.filter(({ label }) => !label.fullPage);
 
-  if (format === "4x6") {
-    for (const item of stickers) {
-      drawInside(output.addPage([LABEL_4X6.width, LABEL_4X6.height]), item, move(wholeArea(LABEL_4X6), offset), margin);
+  const remaining = [...stickers];
+  for (const slots of planSheets(stickers.length, plannedSheets, paper.columns * paper.rows)) {
+    if (!remaining.length) {
+      break;
     }
-  } else {
-    const remaining = [...stickers];
-    for (const slots of planSheets(stickers.length, plannedSheets)) {
-      if (!remaining.length) {
-        break;
+    const page = output.addPage([size.width, size.height]);
+    for (const slot of slots) {
+      const item = remaining.shift();
+      if (item) {
+        drawInside(page, item, move(slotArea(slot, paper), offset), margin);
       }
-      const page = output.addPage([A4.width, A4.height]);
-      for (const slot of slots) {
-        const item = remaining.shift();
-        if (item) {
-          drawInside(page, item, move(slotArea(slot), offset), margin);
-        }
-      }
-      if (dividers) {
-        drawDividers(page, offset);
-      }
+    }
+    if (dividers) {
+      drawDividers(page, paper, offset);
     }
   }
 
@@ -90,7 +100,7 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
     // A dispatch note is wider than high but still fits upright, also one from a Letter page.
     const sheet = width > height && width > A4.width * 1.1 ? { width: A4.height, height: A4.width } : A4;
     // Forms have margins of their own, but a picture can have ink up to its edge.
-    const edge = item.label.image ? DEFAULT_MARGIN_MM["a4-2x2"] * MM : 0;
+    const edge = item.label.image ? SHEET_MARGIN_MM * MM : 0;
     drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), edge);
   }
 
@@ -104,12 +114,30 @@ export async function createOutput(): Promise<PDFDocument> {
   return output;
 }
 
+interface PaperInPoints {
+  size: Size;
+  columns: number;
+  rows: number;
+}
+
+export function toPaper(format: OutputFormat | Paper = "a4-2x2"): PaperInPoints {
+  const { widthMm, heightMm, columns, rows } = typeof format === "string" ? PAPERS[format] : format;
+  if (![widthMm, heightMm, columns, rows].every((value) => value > 0 && Number.isFinite(value))) {
+    throw new RangeError("The paper needs a size and at least one label.");
+  }
+  return { size: { width: widthMm * MM, height: heightMm * MM }, columns, rows };
+}
+
 /** The margin in points. */
-export function toMargin(marginMm: number): number {
-  if (!(marginMm >= 0 && marginMm <= MAX_MARGIN_MM)) {
+export function toMargin(marginMm: number | undefined, { size, columns, rows }: PaperInPoints): number {
+  const wanted = marginMm ?? (columns * rows > 1 ? SHEET_MARGIN_MM : LABEL_MARGIN_MM);
+  if (!(wanted >= 0 && wanted <= MAX_MARGIN_MM)) {
     throw new RangeError(`The margin must be from 0 to ${MAX_MARGIN_MM} mm.`);
   }
-  return marginMm * MM;
+  if (Math.min(size.width / columns, size.height / rows - NOTE.space) <= wanted * MM * 2) {
+    throw new RangeError("The margin leaves no space for the label.");
+  }
+  return wanted * MM;
 }
 
 /** The offset in points, in PDF coordinates. */
@@ -231,12 +259,16 @@ function fit(content: Size, rotation: number, space: Size, largest: number): Siz
   return { rotation, width, height, scale: Math.min(largest, space.width / width, space.height / height) };
 }
 
-function drawDividers(page: PDFPage, offset: { x: number; y: number }): void {
+function drawDividers(page: PDFPage, { size, columns, rows }: PaperInPoints, offset: { x: number; y: number }): void {
   const line = { thickness: 0.5, color: rgb(0.2, 0.2, 0.2) };
-  const x = A4.width / 2 + offset.x;
-  const y = A4.height / 2 + offset.y;
-  page.drawLine({ start: { x, y: 0 }, end: { x, y: A4.height }, ...line });
-  page.drawLine({ start: { x: 0, y }, end: { x: A4.width, y }, ...line });
+  for (let column = 1; column < columns; column += 1) {
+    const x = (size.width * column) / columns + offset.x;
+    page.drawLine({ start: { x, y: 0 }, end: { x, y: size.height }, ...line });
+  }
+  for (let row = 1; row < rows; row += 1) {
+    const y = (size.height * row) / rows + offset.y;
+    page.drawLine({ start: { x: 0, y }, end: { x: size.width, y }, ...line });
+  }
 }
 
 function move(area: Rect, offset: { x: number; y: number }): Rect {
@@ -247,10 +279,10 @@ function wholeArea({ width, height }: Size): Rect {
   return { x: 0, y: 0, width, height };
 }
 
-function slotArea(slot: number): Rect {
-  const width = A4.width / 2;
-  const height = A4.height / 2;
-  return { x: (slot % 2) * width, y: slot < 2 ? height : 0, width, height };
+function slotArea(slot: number, { size, columns, rows }: PaperInPoints): Rect {
+  const width = size.width / columns;
+  const height = size.height / rows;
+  return { x: (slot % columns) * width, y: (rows - 1 - Math.floor(slot / columns)) * height, width, height };
 }
 
 function normalizeAngle(angle: number): number {

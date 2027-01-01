@@ -255,7 +255,37 @@ describe("composeLabels", () => {
   test("makes one 4x6 inch page per label", async () => {
     const labels = await labelsFrom(await makePdf(A4, fourLabels), "a4-quadrants");
     const pages = await renderPdf(await composeLabels(labels, { format: "4x6" }));
-    expect(pages.map(({ width, height }) => [width, height])).toEqual(Array(4).fill([288, 432]));
+    expect(pages.map(({ width, height }) => [Math.round(width), Math.round(height)])).toEqual(Array(4).fill([288, 432]));
+  });
+
+  test("prints on any paper, and on the free spots of any sheet", async () => {
+    const [found] = await labelsFrom(await makePdf([200, 300], label(0, 0, 200, 300)), "whole-page");
+    const labels = [found!, found!, found!];
+    const two = { widthMm: 210, heightMm: 297, columns: 1, rows: 2 };
+    const half = 148.5 * MM;
+    const sheets = await renderPdf(await composeLabels(labels, { format: two, plannedSheets: [[1]], dividers: true }));
+    // The top and the bottom half, without the cutting line between them.
+    const halves = sheets.map((page) => [inkOn(page, 10, 0, 575, half - 3), inkOn(page, 10, half + 3, 575, half - 3)]);
+    expect(halves.map((it) => it.map((ink) => ink !== null))).toEqual([[true, true], [false, true]]);
+    expect(inkOn(sheets[1]!, 0, half - 3, 10, 6)).not.toBeNull();
+    // No line from top to bottom, because there is only one column.
+    expect(inkOn(sheets[1]!, 0, 0, 596, half - 3)).toBeNull();
+
+    const started = await renderPdf(await composeLabels([found!], { format: two, plannedSheets: [[1]] }));
+    expect(inkOn(started[0]!)!.y).toBeGreaterThan(half);
+
+    for (const [widthMm, heightMm] of [[105, 148], [62, 100], [100, 50]] as const) {
+      const pages = await renderPdf(await composeLabels(labels, { format: { widthMm, heightMm, columns: 1, rows: 1 } }));
+      expect(pages).toHaveLength(3);
+      const ink = inkOn(pages[0]!)!;
+      const { width, height } = pages[0]!;
+      expect(Math.abs(width - widthMm * MM) + Math.abs(height - heightMm * MM)).toBeLessThan(2);
+      expect(Math.min(ink.x, ink.y, width - ink.x - ink.width, height - ink.y - ink.height)).toBeGreaterThan(2 * MM - 1);
+      expect(Math.abs(ink.x + ink.width / 2 - width / 2)).toBeLessThan(1.5);
+    }
+    const tiny = { widthMm: 30, heightMm: 30, columns: 1, rows: 1 };
+    await expect(composeLabels(labels, { format: tiny, marginMm: 15 })).rejects.toThrow("no space");
+    await expect(composeLabels(labels, { format: { ...tiny, columns: 0 } })).rejects.toThrow("at least one label");
   });
 
   test("fills the space with a picture, large or small", async () => {
@@ -439,6 +469,25 @@ describe("composeTestPage", () => {
     }
   });
 
+  test("fits on small labels", async () => {
+    for (const [widthMm, heightMm] of [[50, 50], [62, 100], [150, 60]] as const) {
+      const format = { widthMm, heightMm, columns: 1, rows: 1 };
+      const pdf = await getDocument({ data: await composeTestPage({ format, marginMm: 2 }), verbosity: 0 }).promise;
+      const page = await pdf.getPage(1);
+      const { items } = await page.getTextContent();
+      const words = items.flatMap((it) => ("str" in it && it.str.trim() ? [it] : []));
+      expect(words.map((it) => it.str).filter((it) => !/^\d+$/.test(it)).sort()).toEqual(["down", "left", "right", "up"]);
+      const boxes = words.map((it) => ({ x: it.transform[4], y: it.transform[5], width: it.width, height: 6 }));
+      for (const [index, box] of boxes.entries()) {
+        expect(Math.min(box.x, box.y, widthMm * MM - box.x - box.width, heightMm * MM - box.y - box.height)).toBeGreaterThan(2 * MM);
+        for (const other of boxes.slice(index + 1)) {
+          const apart = box.x + box.width < other.x || other.x + other.width < box.x || box.y + box.height < other.y || other.y + other.height < box.y;
+          expect(apart).toBe(true);
+        }
+      }
+    }
+  });
+
   test("says which way to move", async () => {
     const pdf = await getDocument({ data: await composeTestPage(), verbosity: 0 }).promise;
     const { items } = await (await pdf.getPage(1)).getTextContent();
@@ -452,6 +501,7 @@ test("planSheets prints fuller planned sheets first and a part-filled new sheet 
   expect(planSheets(8, [[0], [0, 1]])).toEqual([[0, 1, 2, 3], [0, 1], [0], [0]]);
   expect(planSheets(2, [[1], [0, 2], [1]])).toEqual([[0, 2], [1], [1]]);
   expect(planSheets(0, [])).toEqual([]);
+  expect(planSheets(4, [[1]], 2)).toEqual([[0, 1], [1], [0]]);
 });
 
 describe("checkSource", () => {
