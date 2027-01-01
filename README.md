@@ -79,7 +79,7 @@ Then open `http://localhost:8000`.
 
 ## Development
 
-The website is plain JavaScript in `src/`. Finding labels and building the output PDF happens in the TypeScript engine in `engine/`, which knows nothing about the page so that other apps can use it. The website loads the built copy in `vendor/label-engine.js`.
+The website is plain JavaScript in `src/`. Finding labels and building the output PDF happens in the TypeScript engine in `engine/`, which knows nothing about the page so that other apps can use it. It also puts JPEG and PNG pictures in a PDF, which the website does not use. The website loads the built copy in `vendor/label-engine.js`.
 
 You need [Bun](https://bun.sh). After changing the engine:
 

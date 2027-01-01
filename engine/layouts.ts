@@ -35,6 +35,8 @@ export interface Label {
   fullPage: boolean;
   /** Not needed on the parcel, such as a dispatch note. */
   optional: boolean;
+  /** Part of a picture, which has no size of its own. It prints as large as the space allows. */
+  image?: boolean;
 }
 
 /** Anything narrower or shorter than this is a stray mark, not a label. */

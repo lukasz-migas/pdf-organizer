@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createCanvas } from "@napi-rs/canvas";
 import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
-import { checkSource, composeLabels, detectLayout, findLabels, type LayoutId, type PageText } from "../index.ts";
+import { checkSource, composeLabels, detectLayout, findLabels, imageToPdf, type LayoutId, type PageText } from "../index.ts";
 import { findInkBounds } from "../ink.ts";
 import { planSheets } from "../sheets.ts";
 import { A4, barcode, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
@@ -254,6 +255,21 @@ describe("composeLabels", () => {
     const labels = await labelsFrom(await makePdf(A4, fourLabels), "a4-quadrants");
     const pages = await renderPdf(await composeLabels(labels, { format: "4x6" }));
     expect(pages.map(({ width, height }) => [width, height])).toEqual(Array(4).fill([288, 432]));
+  });
+
+  test("fills the space with a picture, large or small", async () => {
+    for (const [type, width, height] of [["image/png", 100, 150], ["image/jpeg", 1500, 1000]] as const) {
+      const canvas = createCanvas(width, height);
+      const context = canvas.getContext("2d");
+      context.fillRect(0, 0, width, height);
+      const image = canvas.toBuffer(type as "image/png");
+      const labels = await labelsFrom(await imageToPdf(image), "whole-page");
+      const pictures = labels.map((it) => ({ ...it, image: true }));
+      const [page] = await renderPdf(await composeLabels(pictures, { format: "4x6", marginMm: 0 }));
+      const ink = inkOn(page!)!;
+      expect(Math.abs(ink.width - 288)).toBeLessThan(2);
+      expect(Math.abs(ink.height - 432)).toBeLessThan(2);
+    }
   });
 
   test("keeps every label upright on rotated and cropped pages", async () => {
