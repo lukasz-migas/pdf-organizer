@@ -81,7 +81,9 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
     const { width, height } = item.label.crop;
     // A dispatch note is wider than high but still fits upright, also one from a Letter page.
     const sheet = width > height && width > A4.width * 1.1 ? { width: A4.height, height: A4.width } : A4;
-    drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), 0);
+    // Forms have margins of their own, but a picture can have ink up to its edge.
+    const edge = item.label.image ? DEFAULT_MARGIN_MM["a4-2x2"] * MM : 0;
+    drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), edge);
   }
 
   return output.save();

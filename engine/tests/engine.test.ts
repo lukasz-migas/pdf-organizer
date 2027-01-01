@@ -269,6 +269,10 @@ describe("composeLabels", () => {
       const ink = inkOn(page!)!;
       expect(Math.abs(ink.width - 288)).toBeLessThan(2);
       expect(Math.abs(ink.height - 432)).toBeLessThan(2);
+      // On a page of its own it stays clear of the edge, where printers cannot print.
+      const [form] = await renderPdf(await composeLabels(pictures.map((it) => ({ ...it, fullPage: true }))));
+      const whole = inkOn(form!)!;
+      expect(Math.abs(Math.max(whole.width, whole.height) - 287 * MM)).toBeLessThan(2);
     }
   });
 
