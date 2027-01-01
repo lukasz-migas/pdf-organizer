@@ -1,0 +1,209 @@
+import {
+  degrees,
+  PDFDocument,
+  type PDFEmbeddedPage,
+  type PDFPage,
+  PrintScaling,
+  rgb,
+} from "@cantoo/pdf-lib";
+import { MM, type Rect, type Size, toPdfBox } from "./geometry.ts";
+import type { Label } from "./layouts.ts";
+import { planSheets, type Slots } from "./sheets.ts";
+
+export type OutputFormat = "a4-2x2" | "4x6";
+
+export interface ComposeOptions {
+  format?: OutputFormat;
+  /** Free slots on each planned A4 sheet. Extra labels go on new sheets. */
+  plannedSheets?: readonly Slots[];
+  /** Draw cutting lines between the labels on A4 sheets. */
+  dividers?: boolean;
+  /**
+   * Space to keep free around each label, from 0 to 20 mm. Full pages ignore it.
+   * Defaults to 5 mm on A4 sheets and 2 mm on 4x6 labels.
+   */
+  marginMm?: number;
+}
+
+/** A source PDF that cannot be used. The message is meant for the user. */
+export class SourcePdfError extends Error {}
+
+const A4: Size = { width: 210 * MM, height: 297 * MM };
+const LABEL_4X6: Size = { width: 4 * 72, height: 6 * 72 };
+/** Most desktop printers cannot print closer than 5 mm to the edge. */
+const DEFAULT_MARGIN_MM: Record<OutputFormat, number> = { "a4-2x2": 5, "4x6": 2 };
+const MAX_MARGIN_MM = 20;
+
+/**
+ * Build the PDF to print. Labels keep their original size unless they are too
+ * large for the space, and stay vector graphics. Full pages follow the labels.
+ */
+export async function composeLabels(labels: readonly Label[], options: ComposeOptions = {}): Promise<Uint8Array> {
+  const { format = "a4-2x2", plannedSheets = [], dividers = false } = options;
+  const { marginMm = DEFAULT_MARGIN_MM[format] } = options;
+  if (!(marginMm >= 0 && marginMm <= MAX_MARGIN_MM)) {
+    throw new RangeError(`The margin must be from 0 to ${MAX_MARGIN_MM} mm.`);
+  }
+  const margin = marginMm * MM;
+
+  const output = await PDFDocument.create();
+  // Viewers should not shrink the sheet, which would move labels off their stock.
+  output.catalog.getOrCreateViewerPreferences().setPrintScaling(PrintScaling.None);
+
+  const embedded = await embedLabels(output, labels);
+  const stickers = embedded.filter(({ label }) => !label.fullPage);
+
+  if (format === "4x6") {
+    for (const item of stickers) {
+      drawInside(output.addPage([LABEL_4X6.width, LABEL_4X6.height]), item, wholeArea(LABEL_4X6), margin);
+    }
+  } else {
+    const remaining = [...stickers];
+    for (const slots of planSheets(stickers.length, plannedSheets)) {
+      if (!remaining.length) {
+        break;
+      }
+      const page = output.addPage([A4.width, A4.height]);
+      for (const slot of slots) {
+        const item = remaining.shift();
+        if (item) {
+          drawInside(page, item, slotArea(slot), margin);
+        }
+      }
+      if (dividers) {
+        drawDividers(page);
+      }
+    }
+  }
+
+  for (const item of embedded.filter(({ label }) => label.fullPage)) {
+    const { width, height } = item.label.crop;
+    const sheet = width > height ? { width: A4.height, height: A4.width } : A4;
+    drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), 0);
+  }
+
+  return output.save();
+}
+
+interface EmbeddedLabel {
+  label: Label;
+  content: PDFEmbeddedPage;
+  /** Clockwise turn from user space to the upright label. */
+  rotation: number;
+}
+
+async function embedLabels(output: PDFDocument, labels: readonly Label[]): Promise<EmbeddedLabel[]> {
+  const results = new Map<Label, EmbeddedLabel>();
+
+  for (const source of new Set(labels.map((label) => label.source))) {
+    const pdf = await openSource(source);
+    const items = labels
+      .filter((label) => label.source === source)
+      .map((label) => {
+        const page = pdf.getPage(label.pageIndex);
+        const pageRotation = normalizeAngle(page.getRotation().angle);
+        return {
+          label,
+          page,
+          box: toPdfBox(label.crop, visibleBox(page), pageRotation),
+          rotation: normalizeAngle(pageRotation - label.turn),
+        };
+      });
+    // Embedding a whole file at once lets its labels share fonts and images.
+    const contents = await output.embedPages(
+      items.map(({ page }) => page),
+      items.map(({ box }) => box),
+    );
+    items.forEach(({ label, rotation }, index) => {
+      results.set(label, { label, content: contents[index]!, rotation });
+    });
+  }
+
+  return labels.map((label) => results.get(label)!);
+}
+
+async function openSource(source: Uint8Array): Promise<PDFDocument> {
+  try {
+    // The blank password opens files that are only protected against changes.
+    return await PDFDocument.load(source, { password: "" });
+  } catch (error) {
+    const locked = await PDFDocument.load(source, { ignoreEncryption: true }).then(
+      (pdf) => pdf.isEncrypted,
+      () => false,
+    );
+    const message = locked
+      ? "This PDF needs a password. Save an unlocked copy and add that instead."
+      : "This PDF is damaged and cannot be read.";
+    throw new SourcePdfError(message, { cause: error });
+  }
+}
+
+/** Check that a PDF can be used, so problems show when a file is added. */
+export async function checkSource(source: Uint8Array): Promise<void> {
+  await openSource(source);
+}
+
+/** The part of a page that viewers show: its crop box, limited to the media box. */
+function visibleBox(page: PDFPage): Rect {
+  const media = page.getMediaBox();
+  const crop = page.getCropBox();
+  const x = Math.max(media.x, crop.x);
+  const y = Math.max(media.y, crop.y);
+  return {
+    x,
+    y,
+    width: Math.min(media.x + media.width, crop.x + crop.width) - x,
+    height: Math.min(media.y + media.height, crop.y + crop.height) - y,
+  };
+}
+
+/** How much larger a label must print sideways before it is turned. */
+const TURN_GAIN = 1.1;
+
+/** Draw a label centred in an area, in PDF coordinates, keeping the margin free. */
+function drawInside(page: PDFPage, item: EmbeddedLabel, area: Rect, margin: number): void {
+  const { content } = item;
+  const space = { width: area.width - margin * 2, height: area.height - margin * 2 };
+  const upright = fit(content, item.rotation, space);
+  const turned = fit(content, normalizeAngle(item.rotation - 90), space);
+  const { rotation, width, height, scale } = turned.scale > upright.scale * TURN_GAIN ? turned : upright;
+  const left = area.x + (area.width - width * scale) / 2;
+  const bottom = area.y + (area.height - height * scale) / 2;
+
+  // pdf-lib turns content around its own bottom left corner.
+  page.drawPage(content, {
+    x: rotation === 180 || rotation === 270 ? left + width * scale : left,
+    y: rotation === 90 || rotation === 180 ? bottom + height * scale : bottom,
+    xScale: scale,
+    yScale: scale,
+    rotate: degrees(normalizeAngle(-rotation)),
+  });
+}
+
+/** Size and scale of turned content in a space. Labels are never enlarged. */
+function fit(content: Size, rotation: number, space: Size): Size & { rotation: number; scale: number } {
+  const sideways = rotation % 180 !== 0;
+  const width = sideways ? content.height : content.width;
+  const height = sideways ? content.width : content.height;
+  return { rotation, width, height, scale: Math.min(1, space.width / width, space.height / height) };
+}
+
+function drawDividers(page: PDFPage): void {
+  const line = { thickness: 0.5, color: rgb(0.2, 0.2, 0.2) };
+  page.drawLine({ start: { x: A4.width / 2, y: 0 }, end: { x: A4.width / 2, y: A4.height }, ...line });
+  page.drawLine({ start: { x: 0, y: A4.height / 2 }, end: { x: A4.width, y: A4.height / 2 }, ...line });
+}
+
+function wholeArea({ width, height }: Size): Rect {
+  return { x: 0, y: 0, width, height };
+}
+
+function slotArea(slot: number): Rect {
+  const width = A4.width / 2;
+  const height = A4.height / 2;
+  return { x: (slot % 2) * width, y: slot < 2 ? height : 0, width, height };
+}
+
+function normalizeAngle(angle: number): number {
+  return ((angle % 360) + 360) % 360;
+}

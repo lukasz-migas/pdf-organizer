@@ -1,0 +1,217 @@
+import { describe, expect, test } from "bun:test";
+import { degrees, PDFDocument, type PDFPage } from "@cantoo/pdf-lib";
+import { checkSource, composeLabels, detectLayout, findLabels, type LayoutId } from "../index.ts";
+import { findInkBounds } from "../ink.ts";
+import { planSheets } from "../sheets.ts";
+import { A4, BLACK, makePdf, RED, renderPdf, type RenderedPage } from "./support.ts";
+
+const MM = 72 / 25.4;
+
+/** Draw a framed label with a red mark in its top left corner. */
+function label(x: number, y: number, width = 243, height = 346) {
+  return (page: PDFPage) => {
+    page.drawRectangle({ x: x + 1, y: y + 1, width: width - 2, height: height - 2, borderColor: BLACK, borderWidth: 2 });
+    page.drawRectangle({ x: x + 10, y: y + height - 40, width: 30, height: 30, color: RED });
+  };
+}
+
+const quadrantOrigins: Array<[number, number]> = [[38, 451], [335, 451], [38, 30], [335, 30]];
+const fourLabels = (page: PDFPage) => quadrantOrigins.forEach(([x, y]) => label(x, y)(page));
+
+async function labelsFrom(bytes: Uint8Array, layout: LayoutId, pageIndex = 0) {
+  const pages = await renderPdf(bytes);
+  return findLabels(bytes, pageIndex, pages[pageIndex]!.ink, layout);
+}
+
+function inkOn(page: RenderedPage, x = 0, y = 0, width = page.width, height = page.height) {
+  return findInkBounds(page.ink, { x, y, width, height });
+}
+
+describe("detectLayout", () => {
+  const cases: Array<[string, string, [number, number], (page: PDFPage) => void, LayoutId]> = [
+    ["four labels", "x.pdf", A4, fourLabels, "a4-quadrants"],
+    ["two labels", "x.pdf", A4, (page) => quadrantOrigins.slice(0, 2).forEach(([x, y]) => label(x, y)(page)), "a4-quadrants"],
+    ["10x15 cm page", "08a63b3e-3364-4a2c.pdf", [283, 425], label(0, 0, 283, 425), "whole-page"],
+    ["label across the A4 centre lines", "08a63b3e-3364-4a2c.pdf", A4, label(20, 396, 284, 426), "whole-page"],
+    ["A4 form", "orders-2026-08-16-06-58-24-label.pdf", A4, label(14, 14, 568, 814), "full-page"],
+    ["sideways label with instructions", "08a63b3e-3364-4a2c.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      label(50, 500, 495, 300)(page);
+    }, "bottom-40-rotated"],
+    ["eBay return", "ebay.co.uk_rtn_Return_ReturnsDetail_returnId=1.pdf", A4, fourLabels, "ebay-return"],
+  ];
+  test.each(cases)("%s", async (_name, fileName, size, draw, expected) => {
+    const [page] = await renderPdf(await makePdf(size, draw));
+    expect(detectLayout(page!.ink, fileName)).toBe(expected);
+  });
+});
+
+describe("findLabels", () => {
+  test("skips blank quadrants and stray marks", async () => {
+    const bytes = await makePdf(A4, (page) => {
+      label(335, 451)(page);
+      page.drawRectangle({ x: 40, y: 20, width: 200, height: 4, color: BLACK });
+    });
+    const labels = await labelsFrom(bytes, "a4-quadrants");
+    expect(labels).toHaveLength(1);
+    expect(labels[0]!.crop.x).toBeCloseTo(333, 0);
+  });
+
+  test("keeps a label whole when it crosses the A4 centre lines", async () => {
+    const [found] = await labelsFrom(await makePdf(A4, label(20, 396, 284, 426)), "whole-page");
+    expect(found!.crop.width).toBeGreaterThanOrEqual(284);
+    expect(found!.crop.height).toBeGreaterThanOrEqual(426);
+  });
+});
+
+describe("composeLabels", () => {
+  test("prints labels at their original size, centred on true A4", async () => {
+    const output = await composeLabels(await labelsFrom(await makePdf(A4, fourLabels), "a4-quadrants"));
+    const [page, ...rest] = await renderPdf(output);
+    expect(rest).toHaveLength(0);
+    expect(page!.width).toBeCloseTo(210 * MM, 1);
+    expect(page!.height).toBeCloseTo(297 * MM, 1);
+    for (const column of [0, 1]) {
+      for (const row of [0, 1]) {
+        const cell = { width: page!.width / 2, height: page!.height / 2 };
+        const ink = inkOn(page!, column * cell.width, row * cell.height, cell.width, cell.height)!;
+        expect(Math.abs(ink.width - 243)).toBeLessThan(1.5);
+        expect(Math.abs(ink.height - 346)).toBeLessThan(1.5);
+        expect(Math.abs(ink.x + ink.width / 2 - (column + 0.5) * cell.width)).toBeLessThan(1);
+        expect(Math.abs(ink.y + ink.height / 2 - (row + 0.5) * cell.height)).toBeLessThan(1);
+      }
+    }
+  });
+
+  test("shrinks large labels to keep a printable margin", async () => {
+    const labels = await labelsFrom(await makePdf([283, 425], label(0, 0, 283, 425)), "whole-page");
+    const [sheet] = await renderPdf(await composeLabels(labels));
+    const ink = inkOn(sheet!)!;
+    expect(ink.y).toBeGreaterThan(5 * MM - 1);
+    expect(ink.height).toBeLessThan(138.5 * MM + 1);
+  });
+
+  test("keeps the chosen margin free", async () => {
+    const labels = await labelsFrom(await makePdf([283, 425], label(0, 0, 283, 425)), "whole-page");
+    for (const [format, cell] of [["a4-2x2", 105], ["4x6", 101.6]] as const) {
+      const [sheet] = await renderPdf(await composeLabels(labels, { format, marginMm: 12 }));
+      const ink = inkOn(sheet!)!;
+      expect(Math.abs(ink.width - (cell - 24) * MM)).toBeLessThan(2);
+    }
+    for (const marginMm of [-1, 21, Number.NaN]) {
+      await expect(composeLabels(labels, { marginMm })).rejects.toThrow("margin");
+    }
+  });
+
+  test("makes one 4x6 inch page per label", async () => {
+    const labels = await labelsFrom(await makePdf(A4, fourLabels), "a4-quadrants");
+    const pages = await renderPdf(await composeLabels(labels, { format: "4x6" }));
+    expect(pages.map(({ width, height }) => [width, height])).toEqual(Array(4).fill([288, 432]));
+  });
+
+  test("keeps every label upright on rotated and cropped pages", async () => {
+    for (const rotation of [0, 90, 180, 270]) {
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([700, 900]);
+      page.setCropBox(50, 25, 595, 842);
+      page.setRotation(degrees(rotation));
+      label(88, 476)(page);
+      const bytes = await pdf.save();
+      const [source] = await renderPdf(bytes);
+      const [output] = await renderPdf(await composeLabels(await labelsFrom(bytes, "whole-page"), { format: "4x6" }));
+      // The mark must be in the same corner as on the displayed source page,
+      // or a quarter turn further when a sideways label was turned to fit.
+      const corner = (rendered: RenderedPage) => {
+        const ink = inkOn(rendered)!;
+        const inset = 25;
+        const corners = [
+          [ink.x + inset, ink.y + inset],
+          [ink.x + ink.width - inset, ink.y + inset],
+          [ink.x + ink.width - inset, ink.y + ink.height - inset],
+          [ink.x + inset, ink.y + ink.height - inset],
+        ] as const;
+        return corners.findIndex(([x, y]) => rendered.colorAt(x, y)[0]! > 200 && rendered.colorAt(x, y)[1]! < 60);
+      };
+      const turned = rotation % 180 === 0 ? 0 : 3;
+      expect(corner(source!)).toBeGreaterThanOrEqual(0);
+      expect(corner(output!)).toBe((corner(source!) + turned) % 4);
+      expect(inkOn(output!)!.height).toBeGreaterThan(340);
+    }
+  });
+
+  test.each([
+    ["bottom-40-rotated", 100, 30],
+    ["ebay-return", 98, 510],
+  ] as const)("turns a sideways %s label upright", async (layout, x, y) => {
+    const bytes = await makePdf(A4, (page) => {
+      page.drawRectangle({ x: x + 1, y: y + 1, width: 398, height: 278, borderColor: BLACK, borderWidth: 2 });
+      page.drawRectangle({ x: x + 360, y: y + 240, width: 30, height: 30, color: RED });
+    });
+    const [output] = await renderPdf(await composeLabels(await labelsFrom(bytes, layout), { format: "4x6" }));
+    const ink = inkOn(output!)!;
+    expect(ink.height).toBeGreaterThan(ink.width);
+    expect(output!.colorAt(ink.x + 25, ink.y + 25)).toEqual([255, 0, 0]);
+  });
+
+  test("never turns vector content into images", async () => {
+    const bytes = await makePdf(A4, label(100, 30, 400, 280));
+    const output = await PDFDocument.load(await composeLabels(await labelsFrom(bytes, "bottom-40-rotated")));
+    const images = output.context
+      .enumerateIndirectObjects()
+      .filter(([, object]) => object.toString().includes("/Subtype /Image"));
+    expect(images).toHaveLength(0);
+  });
+
+  test("fills partly used sheets and prints full pages last", async () => {
+    const bytes = await makePdf(A4, label(14, 14, 568, 814), fourLabels);
+    const labels = [
+      ...(await labelsFrom(bytes, "full-page", 0)),
+      ...(await labelsFrom(bytes, "a4-quadrants", 1)).slice(0, 1),
+    ];
+    const [sheet, form, ...rest] = await renderPdf(await composeLabels(labels, { plannedSheets: [[3]] }));
+    expect(rest).toHaveLength(0);
+    expect(inkOn(sheet!)!.x).toBeGreaterThan(297);
+    expect(inkOn(sheet!)!.y).toBeGreaterThan(421);
+    expect(inkOn(form!)!.width).toBeGreaterThan(560);
+  });
+
+  test("keeps the order of labels from different files", async () => {
+    const [first, second] = await Promise.all([makePdf([200, 300], label(0, 0, 200, 300)), makePdf([150, 250], label(0, 0, 150, 250))]);
+    const [a] = await labelsFrom(first!, "whole-page");
+    const [b] = await labelsFrom(second!, "whole-page");
+    const pages = await renderPdf(await composeLabels([a!, b!, a!], { format: "4x6" }));
+    expect(pages.map((page) => Math.round(inkOn(page)!.width / 50))).toEqual([4, 3, 4]);
+  });
+});
+
+test("planSheets prints fuller planned sheets first and a part-filled new sheet last", () => {
+  expect(planSheets(8, [[0], [0, 1]])).toEqual([[0, 1, 2, 3], [0, 1], [0], [0]]);
+  expect(planSheets(2, [[1], [0, 2], [1]])).toEqual([[0, 2], [1], [1]]);
+  expect(planSheets(0, [])).toEqual([]);
+});
+
+describe("checkSource", () => {
+  test("explains damaged files", async () => {
+    await expect(checkSource(new TextEncoder().encode("not a pdf"))).rejects.toThrow("damaged");
+  });
+
+  const protectedPdf = async (passwords: { ownerPassword: string; userPassword?: string }) => {
+    const pdf = await PDFDocument.create();
+    label(0, 0, 283, 425)(pdf.addPage([283, 425]));
+    pdf.encrypt(passwords);
+    return pdf.save();
+  };
+
+  test("explains files that need a password", async () => {
+    await expect(checkSource(await protectedPdf({ ownerPassword: "a", userPassword: "b" }))).rejects.toThrow("password");
+  });
+
+  test("prints files that are only protected against changes", async () => {
+    const bytes = await protectedPdf({ ownerPassword: "a" });
+    await checkSource(bytes);
+    const [output] = await renderPdf(await composeLabels(await labelsFrom(bytes, "whole-page"), { format: "4x6" }));
+    const ink = inkOn(output!)!;
+    expect(ink.height).toBeGreaterThan(400);
+    expect(output!.colorAt(ink.x + 25, ink.y + 25)).toEqual([255, 0, 0]);
+  });
+});

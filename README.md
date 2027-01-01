@@ -19,15 +19,24 @@ If you already have partially used label sheets, you can describe that in the `O
 
 ## Supported file types
 
-The app currently accepts PDF files and supports these label extraction layouts:
+The app accepts PDF files and works out the layout of every page from what is printed on it:
 
-- `2x2`: an A4 page split into four quadrants, each trimmed by 3% at the top and left and centered.
-- `1x1`: a whole-page label that should be treated as a single label.
-- `1x1 (rescale)`: a whole-page label scaled to 95% of a half-page label area and centered within it.
-- `2x1 (cropped)`: a label taken from the bottom `40%` of an A4 page, trimmed horizontally, then rotated.
-- `eBay return`: a sideways label centered in the top half of an A4 page, cropped and turned upright to fit one slot in the 2x2 grid.
+- `2x2`: up to four labels, one in each quarter of the page. Blank quarters are skipped.
+- `1x1`: one label anywhere on the page, such as a 10x15 cm page or a label in the corner of an A4 page.
+- `2x1 (cropped)`: a sideways label in the bottom `40%` of the page, turned upright.
+- `eBay return`: a sideways label in the middle of the top half of the page, turned upright.
+- `Full page (not a label)`: a document such as a CN23 customs form. It prints on its own A4 page after the labels.
 
-Each uploaded PDF can be assigned a layout manually from the UI before extraction. The all-pages selector applies one layout to the complete PDF, while the selectors beneath individual page previews allow mixed document types within the same PDF.
+The file name is only used as a hint for `2x1 (cropped)` and `eBay return`, because those labels share the page with other content. You can change the layout of a whole PDF or of a single page before extraction.
+
+Labels are cropped to their printed area and stay vector graphics, so barcodes keep their original sharpness. PDFs that are damaged or need a password are reported and skipped.
+
+## Output
+
+- **A4 sheets**: true A4 pages with four labels each. Labels print at their original size, or slightly smaller when needed to keep a 5 mm margin.
+- **4x6 inch labels**: one label per page, for thermal printers.
+
+Print at 100% or "actual size", so labels stay where they belong on the sheet.
 
 ## Deploy
 
@@ -66,15 +75,19 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000`.
 
-To run the label layout checks, open `http://localhost:8000/tests/label-layouts.html`.
+## Development
 
-## Document type defaults
+The website is plain JavaScript in `src/`. Finding labels and building the output PDF happens in the TypeScript engine in `engine/`, which knows nothing about the page so that other apps can use it. The website loads the built copy in `vendor/label-engine.js`.
 
-- Filenames starting with `vinted-` default to `1x1` when the file is under `100 KB`, and to `2x1 (cropped)` when it is over `100 KB`.
-- Filenames starting with `returnLabel` default to `1x1`.
-- Filenames starting with `ebay.co.uk_rtn_Return_ReturnsDetail_` default to `eBay return`.
-- Filenames starting with `order-number`, `orders-<date>`, or other `ebay` filenames default to `2x2`.
-- Hash-like filenames made of mixed letters and digits default to `2x1 (cropped)`.
-- Everything else defaults to `2x2`.
+You need [Bun](https://bun.sh). After changing the engine:
 
-These are only defaults. Each uploaded PDF can still be reassigned manually in the UI.
+```bash
+bun install
+bun run check
+bun test
+bun run build
+```
+
+Commit the new `vendor/label-engine.js` together with the change.
+
+Never add real labels to this repository, because they contain names and addresses. The tests draw their own.

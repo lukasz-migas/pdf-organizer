@@ -1,7 +1,7 @@
 import { createState } from "./state.js";
-import { normalizeFiles } from "./pdf/fileStore.js";
-import { getLayoutById, getLayouts } from "./layoutRegistry.js";
-import { getOutputPatternById, getOutputPatterns } from "./outputPatterns.js";
+import { composeLabels, findLabels, getLayout, LAYOUTS, SHEET_PATTERNS } from "../../vendor/label-engine.js";
+import { loadPdfFiles } from "./pdf/fileStore.js";
+import { renderLabelPreviews } from "./pdf/preview.js";
 import {
   clearDragState,
   closePreviewModal,
@@ -37,8 +37,8 @@ import {
 export function createApp() {
   const state = createState();
   const dom = getDom();
-  const layouts = getLayouts();
-  const outputPatterns = getOutputPatterns();
+  const layouts = LAYOUTS;
+  const outputPatterns = SHEET_PATTERNS;
 
   if (window.location.protocol === "file:") {
     setStatus(dom, "Run this app through a local web server, for example: python3 -m http.server 8000");
@@ -55,6 +55,7 @@ export function createApp() {
   });
   dom.extractButton.addEventListener("click", () => extractLabels());
   dom.mergeButton.addEventListener("click", () => mergeLabels());
+  dom.outputFormat.addEventListener("change", () => handleOutputFormatChange());
   dom.resetOutputPlanButton.addEventListener("click", () => resetOutputPlan());
   dom.outputPlanner.addEventListener("click", (event) => handleOutputPlanClick(event));
   dom.clearButton.addEventListener("click", () => clearAllFiles());
@@ -123,8 +124,8 @@ export function createApp() {
       setStatus(dom, "Loading source PDF previews...");
       setProgressVisibility(dom, true);
       setProgress(dom, { phase: "Loading", value: 0, total: validFiles.length, label: "Starting" });
-      const normalizedFiles = await normalizeFiles(validFiles);
-      state.files = [...state.files, ...normalizedFiles];
+      const { loaded, failed } = await loadPdfFiles(validFiles);
+      state.files = [...state.files, ...loaded];
       state.labels = [];
       await resetMergedOutput();
 
@@ -133,7 +134,13 @@ export function createApp() {
       setProgressVisibility(dom, false);
       setProgress(dom, { phase: "Idle", value: 0, total: 0, label: "Idle" });
       setActionState(dom, { canExtract: state.files.length > 0, canMerge: false, canExport: false });
-      setStatus(dom, `${state.files.length} PDF file${state.files.length === 1 ? "" : "s"} ready.`);
+      setStatus(
+        dom,
+        [
+          `${state.files.length} PDF file${state.files.length === 1 ? "" : "s"} ready.`,
+          ...failed.map(({ name, reason }) => `${name} was not added. ${reason}`),
+        ].join(" "),
+      );
     } catch (error) {
       console.error(error);
       setProgressVisibility(dom, false);
@@ -156,26 +163,25 @@ export function createApp() {
 
       for (let index = 0; index < state.files.length; index += 1) {
         const file = state.files[index];
-        const pageIndexesByLayout = new Map();
-
-        getAssignedPageTypes(file).forEach((documentType, pageIndex) => {
-          const assignedPageIndexes = pageIndexesByLayout.get(documentType) ?? [];
-          assignedPageIndexes.push(pageIndex);
-          pageIndexesByLayout.set(documentType, assignedPageIndexes);
-        });
-
+        const pageTypes = getAssignedPageTypes(file);
+        const layoutNames = [...new Set(pageTypes)].map((documentType) => getLayout(documentType).name);
         const fileLabels = [];
-        const layoutNames = [];
 
-        for (const [documentType, pageIndexes] of pageIndexesByLayout) {
-          const layout = getLayoutById(documentType);
-          const layoutFileRecord = { ...file, documentType: layout.id };
-          const labels = await layout.extractLabels(layoutFileRecord, pageIndexes);
-          fileLabels.push(...labels);
-          layoutNames.push(layout.name);
+        for (const [pageIndex, documentType] of pageTypes.entries()) {
+          const labels = findLabels(file.bytes, pageIndex, file.thumbnails[pageIndex].ink, documentType);
+          const previews = await renderLabelPreviews(file.bytes, pageIndex, labels);
+          fileLabels.push(
+            ...labels.map((label, labelIndex) => ({
+              id: `${file.id}-p${pageIndex + 1}-${labelIndex + 1}`,
+              sourceFileName: file.file.name,
+              sourcePage: pageIndex + 1,
+              label,
+              ...previews[labelIndex],
+              selected: true,
+            })),
+          );
         }
 
-        fileLabels.sort((left, right) => left.sourcePage - right.sourcePage);
         extractedLabels.push(...fileLabels);
         renderLabels(dom, extractedLabels);
         setProgress(dom, {
@@ -240,13 +246,14 @@ export function createApp() {
       setProgressVisibility(dom, true);
       setProgress(dom, { phase: "Merging", value: 0, total: 1, label: "Building" });
 
-      const layout = getMergeLayout(selectedLabels);
-      const slotPlans = getRequestedSlotPlans();
-      const mergedBuffer = await layout.composeOutput(selectedLabels, {
-        drawDividers: dom.dividerToggle.checked,
-        slotPattern: getOutputPatternById("full-4").slots,
-        slotPlans,
-      });
+      const mergedBuffer = await composeLabels(
+        selectedLabels.map(({ label }) => label),
+        {
+          format: dom.outputFormat.value,
+          dividers: dom.dividerToggle.checked,
+          plannedSheets: getRequestedSlotPlans(),
+        },
+      );
       setProgress(dom, { phase: "Merging", value: 1, total: 1, label: "Rendering preview" });
       state.merged = createBlobRecord(mergedBuffer, "organized-labels.pdf");
 
@@ -383,7 +390,7 @@ export function createApp() {
     file.documentType = select.value;
     file.pageDocumentTypes = file.thumbnails.map(() => select.value);
     await resetAfterDocumentTypeChange(
-      `Updated every page in ${file.file.name} to ${getLayoutById(select.value).name}.`,
+      `Updated every page in ${file.file.name} to ${getLayout(select.value).name}.`,
     );
   }
 
@@ -406,7 +413,7 @@ export function createApp() {
     file.documentType = getUniformDocumentType(pageDocumentTypes);
 
     await resetAfterDocumentTypeChange(
-      `Updated ${file.file.name} page ${pageIndex + 1} to ${getLayoutById(select.value).name}.`,
+      `Updated ${file.file.name} page ${pageIndex + 1} to ${getLayout(select.value).name}.`,
     );
   }
 
@@ -576,6 +583,23 @@ export function createApp() {
     return plans;
   }
 
+  /**
+   * Show the options for the chosen label format and drop the outdated PDF.
+   *
+   * @returns {Promise<void>}
+   */
+  async function handleOutputFormatChange() {
+    const isSheet = dom.outputFormat.value === "a4-2x2";
+    dom.dividerField.hidden = !isSheet;
+    dom.outputPlanPanel.hidden = !isSheet;
+    await resetMergedOutput();
+    setActionState(dom, {
+      canExtract: state.files.length > 0,
+      canMerge: hasSelectedLabels(),
+      canExport: false,
+    });
+  }
+
   function resetOutputPlan() {
     resetOutputPlanCounts(dom);
     updateOutputPlanSummary();
@@ -589,7 +613,7 @@ export function createApp() {
       const nextCount = Math.max(0, getOutputPlanCount(dom, patternId) - 1);
       setOutputPlanCount(dom, patternId, nextCount);
       updateOutputPlanSummary();
-      setStatus(dom, `${getOutputPatternById(patternId).name} set to ${nextCount}.`);
+      setStatus(dom, `${getPatternName(patternId)} set to ${nextCount}.`);
       return;
     }
 
@@ -599,9 +623,13 @@ export function createApp() {
       const nextCount = getOutputPlanCount(dom, patternId) + 1;
       setOutputPlanCount(dom, patternId, nextCount);
       updateOutputPlanSummary();
-      setStatus(dom, `${getOutputPatternById(patternId).name} set to ${nextCount}.`);
+      setStatus(dom, `${getPatternName(patternId)} set to ${nextCount}.`);
       return;
     }
+  }
+
+  function getPatternName(patternId) {
+    return outputPatterns.find((pattern) => pattern.id === patternId).name;
   }
 
   function updateOutputPlanSummary() {
@@ -643,15 +671,6 @@ export function createApp() {
     return pageDocumentTypes.every((documentType) => documentType === firstDocumentType)
       ? firstDocumentType
       : null;
-  }
-
-  function getMergeLayout(labels = getSelectedLabels()) {
-    const firstLabel = labels[0];
-    if (!firstLabel) {
-      throw new Error("No labels available for merging.");
-    }
-
-    return getLayoutById(firstLabel.documentType);
   }
 
   /**
@@ -815,8 +834,8 @@ function scrollToElement(element) {
   element.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function createBlobRecord(arrayBuffer, filename) {
-  const blob = new Blob([arrayBuffer], { type: "application/pdf" });
+function createBlobRecord(bytes, filename) {
+  const blob = new Blob([bytes], { type: "application/pdf" });
   return {
     blob,
     url: URL.createObjectURL(blob),
