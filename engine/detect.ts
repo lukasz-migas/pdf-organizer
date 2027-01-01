@@ -1,10 +1,16 @@
 import { hasBarcode } from "./barcode.ts";
-import type { Rect } from "./geometry.ts";
+import { MM, type Rect, type Size } from "./geometry.ts";
 import { findInkBounds, type InkMap } from "./ink.ts";
 import { findBottomLabel, findIntegratedLabel, getLayout, isLabelSized, type LayoutId } from "./layouts.ts";
 
 /** Half the width of the strip that must be empty between 2x2 labels. */
 const GUTTER = 3;
+/** Empty space between two labels that share a page. */
+const LABEL_GAP = 6 * MM;
+/** Two labels of one carrier print about equally large, within this many points. */
+const SAME_SIZE = 30;
+/** Smaller than this, a barcode at the bottom of a page is part of it, as on an invoice. */
+const MIN_INTEGRATED: Size = { width: 90 * MM, height: 55 * MM };
 
 /** A piece of text on a page, with its middle in points from the top left of the page as displayed. */
 export interface PageText {
@@ -50,14 +56,10 @@ export function detectLayout(ink: InkMap, fileName: string, text: readonly PageT
   }
 
   // Before the integrated page, so a second label is never taken for a dispatch note.
-  const halves = getLayout("a4-halves").regions(ink.page, ink);
-  const hasLabel = (area: Rect) => hasBarcode(ink, area, "vertical") || hasBarcode(ink, area, "horizontal");
-  if (findInkBounds(ink, gutters[1]!) === null && halves.every(hasLabel)) {
+  if (isSheet(ink.page) && hasTwoLabels(ink)) {
     return "a4-halves";
   }
-
-  const integrated = findIntegratedLabel(ink);
-  if (integrated && hasBarcode(ink, integrated, "vertical") && textDirection(text, integrated) !== "sideways") {
+  if (isSheet(ink.page) && hasIntegratedLabel(ink, text)) {
     return "integrated";
   }
 
@@ -68,6 +70,36 @@ export function detectLayout(ink: InkMap, fileName: string, text: readonly PageT
   const named = name.startsWith("vinted") || looksHashLike(name);
   const agrees = alone ? sideways || (named && direction !== "upright") : sideways && named;
   return agrees ? "bottom-40-rotated" : "full-page";
+}
+
+/** Whether a page is upright A4 or Letter. Other sizes hold one label, or are not for labels. */
+function isSheet({ width, height }: Size): boolean {
+  return width > 560 && width < 640 && height > 760 && height < 880;
+}
+
+/** Whether each half of a page holds a label, of the same size and apart from each other. */
+function hasTwoLabels(ink: InkMap): boolean {
+  const { width, height } = ink.page;
+  if (findInkBounds(ink, { x: 0, y: (height - LABEL_GAP) / 2, width, height: LABEL_GAP })) {
+    return false;
+  }
+  const halves = getLayout("a4-halves").regions(ink.page, ink);
+  const [top, bottom] = halves.map((half) => findInkBounds(ink, half));
+  if (!top || !bottom || Math.abs(top.width - bottom.width) > SAME_SIZE || Math.abs(top.height - bottom.height) > SAME_SIZE) {
+    return false;
+  }
+  return halves.every((half) => hasBarcode(ink, half, "vertical") || hasBarcode(ink, half, "horizontal"));
+}
+
+/** Whether an upright label stands alone at the bottom of a page. */
+function hasIntegratedLabel(ink: InkMap, text: readonly PageText[]): boolean {
+  const area = findIntegratedLabel(ink);
+  if (!area || area.width < MIN_INTEGRATED.width || area.height < MIN_INTEGRATED.height || !hasBarcode(ink, area, "vertical")) {
+    return false;
+  }
+  const direction = textDirection(text, area);
+  // A label can have a second barcode that is turned, so without text it is not clear which way is up.
+  return direction === null ? !hasBarcode(ink, area, "horizontal") : direction === "upright";
 }
 
 /** How most of the text in an area reads, or null when there is hardly any. */

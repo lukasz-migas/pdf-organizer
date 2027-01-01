@@ -79,6 +79,44 @@ describe("detectLayout", () => {
     }, "bottom-40-rotated"],
     ["two labels, one above the other", "x.pdf", A4, twoLabels, "a4-halves"],
     ["label under a dispatch note", "08a63b3e-3364-4a2c.pdf", A4, integratedPage, "integrated"],
+    ["4x8 inch label with its barcode below the address", "x.pdf", [288, 576], (page) => {
+      label(14, 220, 260, 340)(page);
+      barcode(page, 60, 40, "vertical");
+    }, "full-page"],
+    ["4x8 inch label with two barcodes", "x.pdf", [288, 576], (page) => [14, 300].forEach((y) => {
+      label(14, y, 260, 262)(page);
+      barcode(page, 60, y + 40, "vertical");
+    }), "full-page"],
+    ["landscape form with a barcode at the bottom", "x.pdf", [842, 595], (page) => {
+      label(30, 320, 782, 250)(page);
+      barcode(page, 300, 60, "vertical");
+    }, "full-page"],
+    ["invoice with a payment barcode", "x.pdf", A4, (page) => {
+      label(40, 330, 515, 480)(page);
+      barcode(page, 200, 60, "vertical");
+    }, "full-page"],
+    ["sideways label under instructions with a barcode", "x.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      barcode(page, 300, 60, "horizontal");
+      instructions(page);
+      barcode(page, 200, 600, "vertical");
+    }, "bottom-40-rotated"],
+    ["label under a short dispatch note with a barcode", "x.pdf", A4, (page) => {
+      label(40, 600, 515, 200)(page);
+      barcode(page, 200, 650, "vertical");
+      label(28, 28, 538, 283)(page);
+      barcode(page, 200, 60, "vertical");
+    }, "integrated"],
+    ["sideways label with barcodes in both directions", "x.pdf", A4, (page) => {
+      label(100, 20, 400, 280)(page);
+      barcode(page, 400, 60, "horizontal");
+      barcode(page, 130, 60, "vertical");
+      instructions(page);
+    }, "bottom-40-rotated"],
+    ["one large label with a small gap in the middle", "x.pdf", A4, (page) => [30, 426].forEach((y) => {
+      label(30, y, 535, 386)(page);
+      barcode(page, 200, y + 40, "vertical");
+    }), "full-page"],
     ["two documents without barcodes", "x.pdf", A4, (page) => [30, 440].forEach((y) => label(30, y, 535, 370)(page)), "full-page"],
     ["invoice with a random name", "08a63b3e-3364-4a2c.pdf", A4, invoice, "full-page"],
     ["invoice with an upright barcode", "x.pdf", A4, (page) => {
