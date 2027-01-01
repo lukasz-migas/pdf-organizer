@@ -36,7 +36,8 @@ const MAX_MARGIN_MM = 20;
 
 /**
  * Build the PDF to print. Labels keep their original size unless they are too
- * large for the space, and stay vector graphics. Full pages follow the labels.
+ * large for the space, and stay vector graphics. Pictures fill the space. Full
+ * pages follow the labels.
  */
 export async function composeLabels(labels: readonly Label[], options: ComposeOptions = {}): Promise<Uint8Array> {
   const { format = "a4-2x2", plannedSheets = [], dividers = false } = options;
@@ -80,7 +81,9 @@ export async function composeLabels(labels: readonly Label[], options: ComposeOp
     const { width, height } = item.label.crop;
     // A dispatch note is wider than high but still fits upright, also one from a Letter page.
     const sheet = width > height && width > A4.width * 1.1 ? { width: A4.height, height: A4.width } : A4;
-    drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), 0);
+    // Forms have margins of their own, but a picture can have ink up to its edge.
+    const edge = item.label.image ? DEFAULT_MARGIN_MM["a4-2x2"] * MM : 0;
+    drawInside(output.addPage([sheet.width, sheet.height]), item, wholeArea(sheet), edge);
   }
 
   return output.save();
@@ -165,8 +168,9 @@ const TURN_GAIN = 1.1;
 function drawInside(page: PDFPage, item: EmbeddedLabel, area: Rect, margin: number): void {
   const { content } = item;
   const space = { width: area.width - margin * 2, height: area.height - margin * 2 };
-  const upright = fit(content, item.rotation, space);
-  const turned = fit(content, normalizeAngle(item.rotation - 90), space);
+  const largest = item.label.image ? Infinity : 1;
+  const upright = fit(content, item.rotation, space, largest);
+  const turned = fit(content, normalizeAngle(item.rotation - 90), space, largest);
   const { rotation, width, height, scale } = turned.scale > upright.scale * TURN_GAIN ? turned : upright;
   const left = area.x + (area.width - width * scale) / 2;
   const bottom = area.y + (area.height - height * scale) / 2;
@@ -181,12 +185,12 @@ function drawInside(page: PDFPage, item: EmbeddedLabel, area: Rect, margin: numb
   });
 }
 
-/** Size and scale of turned content in a space. Labels are never enlarged. */
-function fit(content: Size, rotation: number, space: Size): Size & { rotation: number; scale: number } {
+/** Size and scale of turned content in a space. */
+function fit(content: Size, rotation: number, space: Size, largest: number): Size & { rotation: number; scale: number } {
   const sideways = rotation % 180 !== 0;
   const width = sideways ? content.height : content.width;
   const height = sideways ? content.width : content.height;
-  return { rotation, width, height, scale: Math.min(1, space.width / width, space.height / height) };
+  return { rotation, width, height, scale: Math.min(largest, space.width / width, space.height / height) };
 }
 
 function drawDividers(page: PDFPage): void {
