@@ -123,7 +123,7 @@ export function findBottomLabel(ink: InkMap): Rect | null {
     if (isClear && !wasClear) {
       const bounds = findInkBounds(ink, { x: 0, y, width, height: height - y });
       if (bounds && isLabelSized(bounds) && Math.min(bounds.width, bounds.height) >= MIN_LABEL_SIDE) {
-        return bounds;
+        return padWithin(bounds, CROP_PADDING, { x: 0, y: 0, width, height });
       }
     }
     wasClear = isClear;

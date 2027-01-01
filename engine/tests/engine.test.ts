@@ -130,8 +130,9 @@ test("findLabels keeps a sideways label whole wherever it sits at the bottom", a
       instructions(page);
     });
     const [found] = await labelsFrom(bytes, "bottom-40-rotated");
-    expect(found!.crop.width).toBeGreaterThanOrEqual(width);
-    expect(found!.crop.height).toBeGreaterThanOrEqual(height);
+    // With a little space, so a thin border is not cut in half.
+    expect(found!.crop.width).toBeGreaterThanOrEqual(width + 2);
+    expect(found!.crop.height).toBeGreaterThanOrEqual(height + 2);
   }
 });
 
